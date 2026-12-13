@@ -73,8 +73,8 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -91,13 +91,49 @@ controls.zoomToCursor = true;
 controls.autoRotate = false;
 controls.autoRotateSpeed = 1.4;
 
-// High-contrast Cinematic Armory Softbox PMREM Environment
-// Deep charcoal void + crisp elongated strip softboxes carve dramatic flowing reflections
-// across brushed metal, bevels, and clearcoat—while True Selective Bloom guarantees zero glare blowout.
+// 1:1 WebGL port of Blender 5.2 shared/lookdev/hero_weapon_lookdev.py (setup_armory_strip_studio)
+// Uses sigma=0 sharp PMREM + deep obsidian falloff bands alternating with razor-crisp HDR strip lights
+// so high-metalness chrome/titanium/24K-gold gleams like liquid metal (never chalky matte grey)
+// while Selective Bloom keeps reflections 100% glare-free.
 function buildSoftStudioEnvironment(pmremGenerator) {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x090b10);
+  envScene.background = new THREE.Color(0x06080d);
 
+  // 1. High-contrast 360° vertical-gradient Studio Reflection Dome (matches Blender Generated-Z ColorRamp)
+  const domeCanvas = document.createElement('canvas');
+  domeCanvas.width = 64;
+  domeCanvas.height = 512;
+  const ctx = domeCanvas.getContext('2d');
+  // Canvas y=0 is zenith (Z=1.0), y=512 is nadir (Z=0.0)
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.00, '#18202c'); // dark cool studio ceiling
+  g.addColorStop(0.13, '#101520');
+  g.addColorStop(0.18, '#090c12'); // sharp dark contrast border
+  g.addColorStop(0.21, '#f8fbff'); // razor-crisp 360° overhead bright strip (Z~0.79)
+  g.addColorStop(0.25, '#d8e6fb');
+  g.addColorStop(0.29, '#080b11'); // deep obsidian contrast channel (carves liquid-chrome specular!)
+  g.addColorStop(0.45, '#070a10');
+  g.addColorStop(0.50, '#eef5ff'); // crisp narrow 360° horizon silver strip (Z~0.48)
+  g.addColorStop(0.53, '#c8daf5');
+  g.addColorStop(0.58, '#080b11'); // deep dark transition below horizon
+  g.addColorStop(0.80, '#0c1018'); // dark slate lower studio
+  g.addColorStop(1.00, '#111620');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 512);
+
+  const domeTex = new THREE.CanvasTexture(domeCanvas);
+  domeTex.colorSpace = THREE.SRGBColorSpace;
+  domeTex.needsUpdate = true;
+
+  const domeMat = new THREE.MeshBasicMaterial({
+    map: domeTex,
+    color: new THREE.Color(1.35, 1.38, 1.44),
+    side: THREE.BackSide
+  });
+  const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(24, 64, 32), domeMat);
+  envScene.add(domeMesh);
+
+  // 2. Narrow High-HDR Studio Strip Softboxes (faithful to hero_weapon_lookdev.py Area Lights)
   const addPanel = (w, h, pos, lookAt, colorHex, lum) => {
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(colorHex).multiplyScalar(lum),
@@ -109,23 +145,27 @@ function buildSoftStudioEnvironment(pmremGenerator) {
     envScene.add(mesh);
   };
 
-  // Primary elongated overhead armory strip light (gives crisp automotive/weapon specular flow)
-  addPanel(16, 3.2, [0, 8.5, 1.5], [0, 0, 0], 0xf4f8ff, 2.15);
-  // Secondary narrow cool-white top-rear edge highlight strip
-  addPanel(14, 1.8, [0, 6.2, -7.5], [0, 0, 0], 0xd9ecff, 1.95);
-  // Warm champagne right-front key strip (brings gold/brass and ivory armor to life)
-  addPanel(7.5, 2.8, [8.5, 3.0, 5.5], [0, 0, 0], 0xfff0d8, 1.75);
-  // Cool steel left fill strip (carves sharp silver/gunmetal contrast)
-  addPanel(8.0, 3.2, [-9.0, 2.2, 4.5], [0, 0, 0], 0xbfd8ff, 1.45);
-  // Crisp horizontal rim light band behind weapon for sculptural edge separation
-  addPanel(16, 1.6, [0, 1.8, -9.5], [0, 0, 0], 0xe6f0ff, 1.65);
-  // Subtle dark-slate studio bounce underneath so shadowed metal stays readable
-  addPanel(20, 20, [0, -5.5, 0], [0, 0, 0], 0x242b38, 0.72);
+  // Overhead narrow longitudinal key strip (paints liquid-silver streak along barrel, dragon crest & rails)
+  addPanel(16, 1.9, [0, 8.6, 1.0], [0, 0, 0], 0xf8fbff, 3.25);
+  // Front-Left narrow cool-silver fill strip (clean gleaming side reflections on dragon head & receiver)
+  addPanel(11.5, 2.2, [-2.5, 2.6, 9.2], [0, 0, 0], 0xedf5ff, 2.35);
+  // Rear-Right cool-ice rim strip (carves sharp silhouette highlights & lights right chamber/stock)
+  addPanel(12.0, 1.9, [2.8, 3.2, -9.0], [0, 0, 0], 0xe2f0ff, 2.65);
+  // Right-Front warm champagne gold accent strip (brings Hurricane Dragon & Lucia 24K gold to life)
+  addPanel(7.5, 2.0, [9.0, 2.8, 4.6], [0, 0, 0], 0xfff0d2, 2.15);
+  // Left-Front cool bevel accent strip (highlights barrel fluting, suppressor & optic chamfers)
+  addPanel(7.0, 1.9, [-9.2, 2.2, 3.6], [0, 0, 0], 0xd8e8ff, 1.85);
+  // Subtle lower studio bounce card (clean under-bevel & optic hardcoat readability without washing blacks)
+  addPanel(14, 6.5, [0, -6.5, 1.5], [0, 0, 0], 0x2c3545, 0.90);
 
-  const rt = pmremGenerator.fromScene(envScene, 0.032);
+  // sigma = 0.0 preserves razor-sharp mirror/satin reflections at low roughness (zero artificial haze!)
+  const rt = pmremGenerator.fromScene(envScene, 0.0);
   envScene.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
-    if (o.material) o.material.dispose();
+    if (o.material) {
+      if (o.material.map) o.material.map.dispose();
+      o.material.dispose();
+    }
   });
   return rt.texture;
 }
@@ -133,23 +173,24 @@ function buildSoftStudioEnvironment(pmremGenerator) {
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = buildSoftStudioEnvironment(pmrem);
 scene.environment = envTex;
-scene.environmentIntensity = 1.25;
+scene.environmentIntensity = 1.15;
 
-// Sculptural 3-point accent lights balanced for selective bloom (crisp relief & shadows, zero bloom blowout)
-const hemiLight = new THREE.HemisphereLight(0xdce8fa, 0x1b212c, 0.48);
+// Sculptural 3-point accent lights balanced for AgX + high-contrast liquid metal (low ambient haze)
+const hemiLight = new THREE.HemisphereLight(0xdce8fa, 0x12161f, 0.16);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.68);
+const keyLight = new THREE.DirectionalLight(0xfffbf4, 0.92);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
-keyLight.shadow.bias = -0.0003;
-keyLight.shadow.radius = 4;
+keyLight.shadow.bias = -0.00015;
+keyLight.shadow.normalBias = 0.006;
+keyLight.shadow.radius = 3.5;
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0xc4dcff, 0.28);
+const fillLight = new THREE.DirectionalLight(0xcce0ff, 0.26);
 scene.add(fillLight);
 
-const rimLight = new THREE.DirectionalLight(0xffe7c8, 0.52);
+const rimLight = new THREE.DirectionalLight(0xffebd0, 0.70);
 scene.add(rimLight);
 
 // Ground shadow + subtle scale grid
@@ -250,7 +291,7 @@ const state = {
   env: 'armory',        // armory | light | steel | black
   bloomEnabled: true,
   bloomStrength: 0.42,
-  exposure: 1.00,
+  exposure: 1.08,
   fxEnabled: true,
   fxStyle: 'auto',      // auto | thor | modao | dragon | lucia | optic
   fxIntensity: 1.00,
@@ -310,10 +351,10 @@ function formatBytes(bytes) {
 // Environment & Shading Controls
 // ---------------------------------------------------------------------------
 const ENV_PRESETS = {
-  armory: { bg: 0x0e1117, envInt: 1.25, hemi: 0.48, key: 0.68, fill: 0.28, rim: 0.52, shadowOp: 0.46, gridA: 0x3b4456, gridB: 0x1c212c, bloomThresh: 0.18 },
-  light:  { bg: 0xdce0e6, envInt: 1.30, hemi: 0.72, key: 0.85, fill: 0.42, rim: 0.38, shadowOp: 0.22, gridA: 0x9aa3b2, gridB: 0xc2c8d2, bloomThresh: 0.24 },
-  steel:  { bg: 0x0b121c, envInt: 1.22, hemi: 0.45, key: 0.62, fill: 0.34, rim: 0.62, shadowOp: 0.48, gridA: 0x2c425e, gridB: 0x152233, bloomThresh: 0.18 },
-  black:  { bg: 0x040507, envInt: 0.72, hemi: 0.20, key: 0.42, fill: 0.14, rim: 0.55, shadowOp: 0.0,  gridA: 0x232934, gridB: 0x11151b, bloomThresh: 0.15 }
+  armory: { bg: 0x0d1016, envInt: 1.15, hemi: 0.16, key: 0.92, fill: 0.26, rim: 0.70, shadowOp: 0.42, gridA: 0x3b4456, gridB: 0x1c212c, bloomThresh: 0.20 },
+  light:  { bg: 0xdce0e6, envInt: 1.20, hemi: 0.42, key: 0.96, fill: 0.34, rim: 0.46, shadowOp: 0.22, gridA: 0x9aa3b2, gridB: 0xc2c8d2, bloomThresh: 0.26 },
+  steel:  { bg: 0x0b121c, envInt: 1.15, hemi: 0.15, key: 0.84, fill: 0.30, rim: 0.78, shadowOp: 0.44, gridA: 0x2c425e, gridB: 0x152233, bloomThresh: 0.20 },
+  black:  { bg: 0x040507, envInt: 0.90, hemi: 0.08, key: 0.68, fill: 0.16, rim: 0.72, shadowOp: 0.0,  gridA: 0x232934, gridB: 0x11151b, bloomThresh: 0.16 }
 };
 
 function applyEnv(envKey) {
@@ -523,10 +564,11 @@ function positionLightsForRadius(r) {
   keyLight.shadow.camera.right = s;
   keyLight.shadow.camera.top = s;
   keyLight.shadow.camera.bottom = -s;
+  keyLight.shadow.normalBias = Math.max(0.0025, r * 0.010);
   keyLight.shadow.camera.updateProjectionMatrix();
 
-  fillLight.position.set(-d * 1.3, d * 0.9, d * 1.1);
-  rimLight.position.set(-d * 0.9, d * 1.4, -d * 1.5);
+  fillLight.position.set(-d * 1.1, d * 0.75, d * 1.35);
+  rimLight.position.set(-d * 0.85, d * 1.35, -d * 1.55);
 }
 
 function setCameraView(view) {
@@ -752,7 +794,8 @@ function buildFbxPbrMaterial(pbrTextures) {
   if (pbrTextures.normalMap) opts.normalMap = loadTex(pbrTextures.normalMap, false);
   if (pbrTextures.aoMap) {
     opts.aoMap = loadTex(pbrTextures.aoMap, false);
-    opts.aoMapIntensity = 0.85;
+    // Crevice shading is already baked cleanly into BaseColor; suppress raw Cycles AO soot
+    opts.aoMapIntensity = 0.0;
   }
   if (pbrTextures.emissiveMap) {
     opts.emissive = new THREE.Color(0xffffff);
@@ -894,7 +937,14 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       for (const m of mats) {
         if (!m) continue;
         if ('envMapIntensity' in m) {
-          m.envMapIntensity = 1.15;
+          m.envMapIntensity = 1.08;
+        }
+        // Blender Cycles renders NEVER apply glTF-only ORM.R occlusionTexture on Principled BSDF
+        // (clean artistic crevice shading is already baked inside BaseColor). Keeping aoMapIntensity=1.0
+        // causes broken 0-value Cycles AO bake patches on overlapping/sculpted parts (e.g. Thor dragon head,
+        // Lucia pearl ceramic & gold wings, Hurricane Dragon drum) to turn into dirty black soot in WebGL.
+        if (m.aoMap && m.roughnessMap && m.aoMap === m.roughnessMap) {
+          m.aoMapIntensity = 0.0;
         }
         for (const texKey of ['map', 'normalMap', 'metalnessMap', 'roughnessMap', 'aoMap', 'emissiveMap']) {
           if (m[texKey]) {
