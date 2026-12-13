@@ -136,21 +136,21 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   }
 
   if (presetKey === 'lucia') {
-    // 1:1 port of Lucia V10 showcase (`NZ_Future_Hurricane_Dragon_Lucia_Showcase_v10.mp4`):
-    //  0%–38%: Coaxial 10-shell SolarCore rotary drum spins 360° inside the stationary ivory/gold chevron cage
-    //          (ONLY 03d/03e/03f spin — never spin the static upper dark mounting hub 03c or outer ivory cage 03b!)
-    // 38%–76%: DawnFeather golden plasma crescent slash arc ignites & sweeps outward from the underbarrel blade
-    //          (01d stays seated so barrel muzzle rings NEVER detach from the barrels!)
-    // 76%–100%: Solar astrolabe rings & receiver SolarCore settle into radiant showcase stance
+    // 1:1 port of Lucia「明煌耀日」V10 showcase + in-game【拂晓炎翎】solar katana slash choreography:
+    //  0%–36%: Coaxial 10-shell SolarCore rotary drum spins 360° inside stationary ivory/gold chevron cage
+    // 36%–78%: 【拂晓炎翎】fiery golden-crimson solar katana crescent sweeps dramatically across front blade
+    //          while dual barrels & solar dragon core surge with molten golden heat
+    // 78%–100%: Grand celestial astrolabe sanctuary rings & SolarCore iris settle into radiant hero stance
     const drumAngle = smoothstep(0.02, 0.42, t) * Math.PI * 2.0 + smoothstep(0.42, 0.85, t) * Math.PI * 0.5;
-    const slashWave = pulse(t, 0.34, 0.48, 0.66, 0.82);
-    const haloSurge = pulse(t, 0.25, 0.48, 0.70, 0.90);
+    const slashWave = pulse(t, 0.34, 0.45, 0.68, 0.82);
+    const slashSweep = smoothstep(0.34, 0.78, t); // 0 -> 1 directional katana swipe across front arc!
+    const solarSurge = pulse(t, 0.14, 0.36, 0.70, 0.90);
 
     if (t < 0.36) stageLabel = '日冕十弹弹鼓充能旋转';
-    else if (t < 0.80) stageLabel = '拂晓炎翎 · 弧光斩击波';
-    else stageLabel = '明煌耀日 · 誓焰定妆';
+    else if (t < 0.80) stageLabel = '拂晓炎翎 · 烈日弧光斩';
+    else stageLabel = '明煌耀日 · 星盘圣殿定妆';
 
-    fxBoost = Math.max(slashWave, haloSurge * 0.75);
+    fxBoost = Math.max(slashWave, solarSurge * 0.72);
 
     for (const p of parts) {
       if (matchName(p, ['drum_shells_silver', 'drum_shells_goldbrass', 'drum_solarcore_shellglow'])) {
@@ -161,7 +161,7 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
     return {
       stageLabel,
       fxBoost,
-      luciaState: { slashWave, haloSurge }
+      luciaState: { slashWave, slashSweep, solarSurge }
     };
   }
 

@@ -293,7 +293,7 @@ void main() {
 }
 `;
 
-// 4a. Lucia: Dual-sided swirling incandescent SolarCore plasma vortex in receiver hollow
+// 4a. Lucia: Crisp sculpted 4-blade rotating SolarCore iris accent (preserves sharp 3D turbine underneath!)
 const LUCIA_CORE_FRAG = `
 uniform float uTime;
 uniform float uBoost;
@@ -306,24 +306,24 @@ void main() {
   if (r > 1.0) discard;
   float a = atan(p.y, p.x);
 
-  // Swirling 4-arm golden solar flare vortex
-  float vortex = pow(0.5 + 0.5 * sin(a * 4.0 - r * 10.0 - uTime * 4.2), 2.2) * smoothstep(0.95, 0.20, r);
-  // Crisp rotating astrolabe ring + 8 sun-ticks
-  float halo = exp(-pow((r - 0.78) / 0.065, 2.0)) * (0.55 + 0.45 * sin(a * 8.0 + uTime * 3.6));
-  // Radiant white-gold solar heart
-  float sunHeart = exp(-pow(r / 0.30, 2.0)) * (0.82 + 0.22 * sin(uTime * 4.5));
+  // Sharp 4-blade golden iris vortex (high contrast, zero milky white washout)
+  float blades = pow(0.5 + 0.5 * sin(a * 4.0 - r * 7.5 - uTime * 3.8), 3.6) * smoothstep(0.92, 0.32, r) * smoothstep(0.14, 0.30, r);
+  // Razor-thin inner sun-gear ring + 8 micro-notches
+  float ring = exp(-pow((r - 0.82) / 0.042, 2.0)) * (0.55 + 0.45 * sin(a * 8.0 + uTime * 3.2));
+  // Concentrated molten-amber heart (compact radius so dark iris gaps remain crisp!)
+  float heart = exp(-pow(r / 0.22, 2.0)) * (0.72 + 0.22 * sin(uTime * 4.2));
 
-  float energy = vortex * 0.75 + halo * 0.85 + sunHeart * 1.05;
-  vec3 amber = vec3(1.0, 0.52, 0.08);
-  vec3 sunWhite = vec3(1.0, 0.95, 0.72);
-  vec3 col = mix(amber, sunWhite, clamp(sunHeart + halo * 0.45, 0.0, 1.0));
-  float alpha = clamp(energy * 0.82 * uIntensity * (1.0 + uBoost * 0.35), 0.0, 0.95);
-  if (alpha < 0.01) discard;
-  gl_FragColor = vec4(col * (1.28 + uBoost * 0.40), alpha);
+  float energy = blades * 0.72 + ring * 0.78 + heart * 0.85;
+  vec3 deepAmber = vec3(1.0, 0.38, 0.02);
+  vec3 richGold  = vec3(1.0, 0.78, 0.16);
+  vec3 col = mix(deepAmber, richGold, clamp(heart * 0.7 + ring * 0.4, 0.0, 1.0));
+  float alpha = clamp(energy * 0.64 * uIntensity * (1.0 + uBoost * 0.28), 0.0, 0.86);
+  if (alpha < 0.015) discard;
+  gl_FragColor = vec4(col * (1.12 + uBoost * 0.30), alpha);
 }
 `;
 
-// 4b. Lucia: 12-node clockwise chasing solar-dot corona ring on the rotary drum sun medallion
+// 4b. Lucia: Crisp 12-node chasing molten-gold sun-beads along drum sunburst rim
 const LUCIA_DRUM12_FRAG = `
 uniform float uTime;
 uniform float uBoost;
@@ -336,27 +336,25 @@ void main() {
   if (r > 1.0) discard;
   float a = atan(p.y, p.x);
 
-  // 12 crisp luminous golden sun-nodes arranged in a circle (matching official Lucia drum closeup!)
-  float ringR = 0.68;
+  // 12 crisp pinpoint molten-gold solar nodes chasing clockwise around the 24K sunburst medallion
+  float ringR = 0.74;
   float angStep = 6.2831853 / 12.0;
   float idx = floor((a + 3.14159265) / angStep);
   float centerAng = (idx + 0.5) * angStep - 3.14159265;
   vec2 nodePos = vec2(cos(centerAng), sin(centerAng)) * ringR;
   float dNode = length(p - nodePos);
-  float dotMask = exp(-pow(dNode / 0.115, 2.0));
+  float dotMask = exp(-pow(dNode / 0.082, 2.0));
 
-  // Clockwise chasing wave around the 12 nodes
-  float chase = 0.38 + 0.82 * pow(0.5 + 0.5 * sin(centerAng - uTime * (4.6 + uBoost * 5.0)), 2.5);
-  // Central pulsing sun-gem
-  float centerGem = exp(-pow(r / 0.28, 2.0)) * (0.75 + 0.25 * sin(uTime * 5.0));
+  float chase = 0.30 + 0.85 * pow(0.5 + 0.5 * sin(centerAng - uTime * (4.4 + uBoost * 4.5)), 2.8);
+  float centerGem = exp(-pow(r / 0.20, 2.0)) * (0.65 + 0.25 * sin(uTime * 4.8));
 
-  float energy = dotMask * chase * 1.15 + centerGem * 0.95;
-  vec3 warmGold = vec3(1.0, 0.58, 0.10);
-  vec3 brightSun = vec3(1.0, 0.94, 0.68);
-  vec3 col = mix(warmGold, brightSun, clamp(energy * 0.68, 0.0, 1.0));
-  float alpha = clamp(energy * 0.88 * uIntensity, 0.0, 0.96);
-  if (alpha < 0.01) discard;
-  gl_FragColor = vec4(col * (1.35 + uBoost * 0.45), alpha);
+  float energy = dotMask * chase * 1.05 + centerGem * 0.72;
+  vec3 lavaGold = vec3(1.0, 0.44, 0.04);
+  vec3 sunGold  = vec3(1.0, 0.84, 0.24);
+  vec3 col = mix(lavaGold, sunGold, clamp(energy * 0.65, 0.0, 1.0));
+  float alpha = clamp(energy * 0.74 * uIntensity, 0.0, 0.88);
+  if (alpha < 0.015) discard;
+  gl_FragColor = vec4(col * (1.16 + uBoost * 0.32), alpha);
 }
 `;
 

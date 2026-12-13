@@ -15,7 +15,7 @@ export const FX_PRESETS = {
   thor:   { label: '雷神 · 高压电弧' },
   modao:  { label: '魔刀 · 千刃紫芒' },
   dragon: { label: '飓风之龙 · 龙炎喷射' },
-  lucia:  { label: '露西亚 · 日冕光羽' },
+  lucia:  { label: '露西亚 · 明煌耀日' },
   optic:  { label: '全息 · 激光扫描' }
 };
 
@@ -168,15 +168,15 @@ function createCrystalShardGeometry() {
   return geo;
 }
 
-function createFeatherGeometry() {
-  // Graceful tapered angelic radiant feather blade
+function createGoldSliverGeometry() {
+  // Razor-sharp elongated diamond metallic-gold ember fleck (matches Lucia V10 v10_preview_v3_f224.png!)
   const shape = new THREE.Shape();
-  shape.moveTo(0, 0.65);
-  shape.quadraticCurveTo(0.22, 0.25, 0.14, -0.25);
-  shape.quadraticCurveTo(0.05, -0.52, 0, -0.65);
-  shape.quadraticCurveTo(-0.05, -0.52, -0.14, -0.25);
-  shape.quadraticCurveTo(-0.22, 0.25, 0, 0.65);
-  const geo = new THREE.ShapeGeometry(shape, 8);
+  shape.moveTo(0, 0.55);
+  shape.lineTo(0.11, 0.08);
+  shape.lineTo(0, -0.55);
+  shape.lineTo(-0.09, -0.05);
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape, 1);
   geo.center();
   return geo;
 }
@@ -488,152 +488,312 @@ export class WeaponEnergyFX {
     this.dragonGroup.add(embers);
   }
 
-  // ===== 4. LUCIA (明煌耀日): Counter-Rotating Solar Corona Rings + Floating Radiant Feathers =====
+  // ===== 4. LUCIA (明煌耀日): Architectural Astrolabe Sanctuary + 【拂晓炎翎】Fiery Katana Slash + Gold Slivers =====
   _initLuciaSystem() {
     this.luciaGroup = new THREE.Group();
     this.group.add(this.luciaGroup);
 
-    this.solarRingOuterMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xf59e0b).multiplyScalar(1.28),
-      transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    // Rich 24K architectural gold materials (restrained luminance -> sculpted gold inlay, zero milky white washout)
+    this.luciaGoldSolidMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xf6b83b).multiplyScalar(1.18),
+      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
-    this.solarRingInnerMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xfde68a).multiplyScalar(1.32),
-      transparent: true, opacity: 0.44, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    this.luciaGoldSoftMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xd97706).multiplyScalar(1.08),
+      transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.luciaAmberAccentMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffcf5c).multiplyScalar(1.22),
+      transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
 
-    // Dual counter-rotating 3D halo assembly anchored on the SolarCore / Drum
-    this.solarHaloGroup = new THREE.Group();
-    this.luciaGroup.add(this.solarHaloGroup);
+    // Helper: build segmented architectural astrolabe ring with clean breaks & radial graduation ticks
+    const buildAstrolabeRing = (rIn, rOut, arcs, tickCount, tickLen, matRing, matTick) => {
+      const grp = new THREE.Group();
+      for (const [startDeg, spanDeg] of arcs) {
+        const segs = Math.max(12, Math.round(spanDeg / 3));
+        const g = new THREE.RingGeometry(
+          rIn, rOut, segs, 1,
+          THREE.MathUtils.degToRad(startDeg),
+          THREE.MathUtils.degToRad(spanDeg)
+        );
+        const m = new THREE.Mesh(g, matRing);
+        m.frustumCulled = false;
+        grp.add(m);
+      }
+      if (tickCount > 0) {
+        const tickGeo = new THREE.PlaneGeometry((rOut - rIn) * 0.55, tickLen);
+        const rMid = rOut + tickLen * 0.65;
+        for (let i = 0; i < tickCount; i++) {
+          const a = (i / tickCount) * Math.PI * 2;
+          const tk = new THREE.Mesh(tickGeo, matTick);
+          tk.position.set(Math.cos(a) * rMid, Math.sin(a) * rMid, 0);
+          tk.rotation.z = a - Math.PI / 2;
+          tk.frustumCulled = false;
+          grp.add(tk);
+        }
+      }
+      return grp;
+    };
 
-    this.haloRing1 = new THREE.Mesh(new THREE.RingGeometry(0.118, 0.1215, 72), this.solarRingOuterMat);
-    this.haloRing2 = new THREE.Mesh(new THREE.RingGeometry(0.086, 0.0888, 56, 1, 0, Math.PI * 1.45), this.solarRingInnerMat);
-    this.haloRing3 = new THREE.Mesh(new THREE.RingGeometry(0.142, 0.1446, 72, 1, 0, Math.PI * 0.85), this.solarRingOuterMat);
-    // Add 12 delicate sun-ray ticks around haloRing1
-    const tickGeo = new THREE.PlaneGeometry(0.0022, 0.015);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const tick = new THREE.Mesh(tickGeo, this.solarRingInnerMat);
-      tick.position.set(Math.cos(a) * 0.128, Math.sin(a) * 0.128, 0);
-      tick.rotation.z = a - Math.PI / 2;
-      this.haloRing1.add(tick);
+    // 4A. Sculpted Multi-Tier Floor Astrolabe Platform (matches Lucia V10 v10_preview_v3_f224.png!)
+    this.luciaFloorGroup = new THREE.Group();
+    this.luciaFloorAuraMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uIntensity: { value: 1.0 }, uBoost: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uIntensity; uniform float uBoost;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float a = atan(p.y, p.x);
+          // Subtle warm golden sanctuary halo concentrated along the astrolabe ring tracks
+          float track1 = exp(-pow((r - 0.44) / 0.10, 2.0));
+          float track2 = exp(-pow((r - 0.72) / 0.12, 2.0));
+          float rays = 0.72 + 0.28 * sin(a * 12.0 - uTime * 0.8);
+          float e = (track1 * 0.26 + track2 * 0.18) * rays * smoothstep(1.0, 0.82, r);
+          vec3 col = mix(vec3(0.92, 0.42, 0.04), vec3(1.0, 0.78, 0.24), track1);
+          gl_FragColor = vec4(col, clamp(e * (0.65 + uBoost * 0.45) * uIntensity, 0.0, 0.34));
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    const floorGlowDisc = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.36), this.luciaFloorAuraMat);
+    floorGlowDisc.rotation.x = -Math.PI / 2;
+    floorGlowDisc.position.y = -0.001;
+    this.luciaFloorGroup.add(floorGlowDisc);
+
+    // 3 concentric sculpted broken astrolabe dial rings with radial sun-clock notches
+    this.luciaFloorInner = buildAstrolabeRing(
+      0.245, 0.256,
+      [[8, 98], [122, 108], [248, 96]],
+      12, 0.016, this.luciaGoldSolidMat, this.luciaAmberAccentMat
+    );
+    this.luciaFloorMid = buildAstrolabeRing(
+      0.382, 0.396,
+      [[0, 74], [88, 76], [178, 74], [268, 78]],
+      24, 0.014, this.luciaGoldSolidMat, this.luciaGoldSoftMat
+    );
+    this.luciaFloorOuter = buildAstrolabeRing(
+      0.565, 0.576,
+      [[10, 44], [68, 46], [130, 44], [190, 46], [250, 44], [310, 44]],
+      0, 0, this.luciaGoldSoftMat, this.luciaGoldSoftMat
+    );
+    // Cardinal diamond markers on outer ring
+    const dGeo = createGoldSliverGeometry();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const dm = new THREE.Mesh(dGeo, this.luciaAmberAccentMat);
+      dm.position.set(Math.cos(a) * 0.57, Math.sin(a) * 0.57, 0.001);
+      dm.rotation.z = a - Math.PI / 2;
+      dm.scale.set(0.036, 0.044, 1);
+      this.luciaFloorOuter.add(dm);
     }
-    this.solarHaloGroup.add(this.haloRing1, this.haloRing2, this.haloRing3);
+    this.luciaFloorInner.rotation.x = -Math.PI / 2;
+    this.luciaFloorMid.rotation.x = -Math.PI / 2;
+    this.luciaFloorOuter.rotation.x = -Math.PI / 2;
+    this.luciaFloorGroup.add(this.luciaFloorInner, this.luciaFloorMid, this.luciaFloorOuter);
+    this.luciaGroup.add(this.luciaFloorGroup);
 
-    // 38 graceful floating radiant golden-white angelic feathers
-    const featherGeo = createFeatherGeometry();
-    this.featherMatGold = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xfbbf24).multiplyScalar(1.38),
-      transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
-    });
-    this.featherMatIvory = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xfff4d6).multiplyScalar(1.28),
-      transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
-    });
-
-    this.feathers = [];
-    for (let i = 0; i < 38; i++) {
-      const mesh = new THREE.Mesh(featherGeo, i % 2 === 0 ? this.featherMatGold : this.featherMatIvory);
-      mesh.frustumCulled = false;
-      this.luciaGroup.add(mesh);
-      this.feathers.push({
-        mesh,
-        life: Math.random(),
-        startOffset: new THREE.Vector3((Math.random() - 0.5) * 0.75, (Math.random() - 0.3) * 0.22, (Math.random() - 0.5) * 0.28),
-        riseSpeed: 0.045 + Math.random() * 0.055,
-        swayFreq: 1.4 + Math.random() * 1.6,
-        swayAmp: 0.015 + Math.random() * 0.025,
-        scale: 0.016 + Math.random() * 0.018,
-        phase: Math.random() * Math.PI * 2
-      });
+    // 4B. Grand Outer Celestial Sanctuary Arch Rings (upper-hemisphere broken golden arches, r=0.72 & 0.84m,
+    // staying strictly above floor y>=0 and tilted gracefully behind/around the weapon — ZERO underground stab or edge-on line!)
+    this.luciaGrandGroup = new THREE.Group();
+    this.luciaGrandArc1 = buildAstrolabeRing(
+      0.72, 0.733,
+      [[8, 72], [96, 76]],
+      0, 0, this.luciaGoldSoftMat, this.luciaAmberAccentMat
+    );
+    // Upper-arch radial sun-ticks strictly within 12°..168° (above floor only!)
+    const archTickGeo = new THREE.PlaneGeometry(0.008, 0.022);
+    for (let i = 0; i <= 8; i++) {
+      const a = THREE.MathUtils.degToRad(14 + i * 19);
+      const tk = new THREE.Mesh(archTickGeo, this.luciaAmberAccentMat);
+      tk.position.set(Math.cos(a) * 0.746, Math.sin(a) * 0.746, 0);
+      tk.rotation.z = a - Math.PI / 2;
+      tk.frustumCulled = false;
+      this.luciaGrandArc1.add(tk);
     }
+    this.luciaGrandArc2 = buildAstrolabeRing(
+      0.84, 0.850,
+      [[16, 52], [84, 48], [142, 26]],
+      0, 0, this.luciaGoldSoftMat, this.luciaGoldSoftMat
+    );
+    this.luciaGrandGroup.add(this.luciaGrandArc1, this.luciaGrandArc2);
+    this.luciaGroup.add(this.luciaGrandGroup);
 
-    // Golden solar stardust motes
-    this.luciaDustCount = 45;
-    this.luciaDustPos = new Float32Array(this.luciaDustCount * 3);
-    this.luciaDustMeta = Array.from({ length: this.luciaDustCount }, () => ({
-      life: Math.random(),
-      ox: (Math.random() - 0.5) * 0.8,
-      oy: (Math.random() - 0.4) * 0.26,
-      oz: (Math.random() - 0.5) * 0.28
-    }));
-    this.luciaDustGeo = new THREE.BufferGeometry();
-    this.luciaDustGeo.setAttribute('position', new THREE.BufferAttribute(this.luciaDustPos, 3));
-    this.luciaDustMat = new THREE.PointsMaterial({
-      size: 0.011, map: this.sparkTex, color: new THREE.Color(0xfef08a).multiplyScalar(2.1),
-      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    // 4C. Underbarrel【拂晓炎翎】Form-Fitting Fiery Blade Aura (always cleanly ignites DawnFeather bayonet!)
+    this.luciaBladeAuraMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uIntensity: { value: 1.0 }, uBoost: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform float uIntensity; uniform float uBoost;
+        varying vec2 vUv;
+        void main() {
+          // Tapered fiery katana-tip silhouette hugging underbarrel blade (vUv.x=0 at tip -X, 1 at rear +X)
+          float tipCurve = smoothstep(0.0, 0.28, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+          float yNorm = (vUv.y - 0.5) * 2.0; // -1 bottom razor edge, +1 top spine
+          // Sharp curved blade flame peaking along bottom cutting edge (yNorm ~ -0.15)
+          float envY = exp(-pow((yNorm + 0.12) / (0.34 + uBoost * 0.14), 2.0));
+          float flame1 = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 9.5 + sin(yNorm * 6.0) * 1.4);
+          float flame2 = 0.5 + 0.5 * sin(vUv.x * 42.0 + uTime * 15.0 - yNorm * 4.0);
+          float coreEdge = exp(-pow((yNorm + 0.08) / 0.10, 2.0)) * (0.7 + 0.3 * flame1);
+          float e = (envY * (0.45 + 0.55 * flame1 * 0.65 + 0.35 * flame2) + coreEdge * 0.9) * tipCurve;
+          if (e < 0.04) discard;
+          vec3 crimson = vec3(1.0, 0.26, 0.02);
+          vec3 goldHot = vec3(1.0, 0.72, 0.12);
+          vec3 sunRim  = vec3(1.0, 0.94, 0.68);
+          vec3 col = mix(crimson, goldHot, clamp(e * 0.9, 0.0, 1.0));
+          col = mix(col, sunRim, clamp(coreEdge * 0.85, 0.0, 1.0));
+          float alpha = clamp(e * (0.58 + uBoost * 0.38) * uIntensity, 0.0, 0.90);
+          gl_FragColor = vec4(col * (1.25 + uBoost * 0.40), alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
-    const dust = new THREE.Points(this.luciaDustGeo, this.luciaDustMat);
-    dust.frustumCulled = false;
-    this.luciaGroup.add(dust);
+    this.luciaBladeAura = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.064), this.luciaBladeAuraMat);
+    this.luciaBladeAura.frustumCulled = false;
+    this.luciaGroup.add(this.luciaBladeAura);
 
-    // DawnFeather Golden Plasma Crescent Slash Wave (matches Lucia v10_showcase_contact_sheet Panel 2!)
-    this.luciaSlashMat = new THREE.ShaderMaterial({
+    // 4D. 【拂晓炎翎】Sweeping Multi-Layered Fiery Solar Katana Crescent Slash Wave (34%–82% skill!)
+    const makeSlashMat = (isEcho) => new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 },
         uPower: { value: 0 },
+        uSweep: { value: 0.5 },
         uIntensity: { value: 1.0 }
       },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `
-        uniform float uTime;
-        uniform float uPower;
-        uniform float uIntensity;
+        uniform float uTime; uniform float uPower; uniform float uSweep; uniform float uIntensity;
         varying vec2 vUv;
+
+        float fbmFlame(vec2 p) {
+          float v = 0.0;
+          v += 0.55 * (sin(p.x * 5.0 + p.y * 3.0) * 0.5 + 0.5);
+          v += 0.30 * (sin(p.x * 11.5 - p.y * 7.2 + 1.3) * 0.5 + 0.5);
+          v += 0.15 * (sin(p.x * 23.0 + p.y * 16.0 - 0.8) * 0.5 + 0.5);
+          return v;
+        }
+
         void main() {
           if (uPower <= 0.01) discard;
           vec2 p = (vUv - 0.5) * 2.0;
           float r = length(p);
-          if (r > 1.0 || r < 0.35) discard;
-          // Forward-sweeping crescent oriented toward -X (left in UV space: p.x < 0)
+          if (r > 1.0 || r < 0.32) discard;
+
+          // Angle around -X muzzle axis (ang = 0 straight forward toward -X)
           float ang = atan(p.y, -p.x);
-          float arcMask = smoothstep(2.05, 0.55, abs(ang));
-          // Tapered sharp crescent ring thickness: thick at leading -X apex, razor-thin at tips
-          float outerR = 0.92;
-          float innerR = mix(0.60, 0.90, clamp(abs(ang) / 1.95, 0.0, 1.0));
-          float bladeMask = smoothstep(innerR - 0.06, innerR + 0.08, r) * smoothstep(outerR + 0.04, outerR - 0.05, r);
-          float rimHot = exp(-pow((r - outerR + 0.04) / 0.055, 2.0));
-          float flow = 0.78 + 0.28 * sin(ang * 6.0 - uTime * 9.0 + r * 12.0);
-          float e = (bladeMask * 0.85 + rimHot * 1.15) * arcMask * flow * uPower;
-          if (e < 0.02) discard;
-          vec3 amber = vec3(1.0, 0.56, 0.08);
-          vec3 sunCore = vec3(1.0, 0.95, 0.74);
-          vec3 col = mix(amber, sunCore, clamp(rimHot * 0.85 + bladeMask * 0.3, 0.0, 1.0));
-          gl_FragColor = vec4(col * 1.42, clamp(e * 0.88 * uIntensity, 0.0, 0.95));
+          // Dynamic directional katana sweep: leading edge sweeps from -1.45 rad -> +1.45 rad!
+          float leadAng = mix(-1.35, 1.45, uSweep);
+          float trailSpan = ${isEcho ? '1.65' : '2.15'};
+          float dTrail = leadAng - ang; // positive behind leading edge
+          float sweepEnv = smoothstep(-0.22, 0.14, dTrail) * smoothstep(trailSpan, 0.25, dTrail);
+          float globalArc = smoothstep(2.15, 1.25, abs(ang));
+          float arcMask = max(sweepEnv, globalArc * 0.38 * uPower) * globalArc;
+          if (arcMask < 0.01) discard;
+
+          // Razor-sharp curved katana silhouette: widest at leading sweep head, tapering sharply to tail tip
+          float taper = clamp(dTrail / trailSpan, 0.0, 1.0);
+          float outerR = ${isEcho ? '0.80' : '0.94'} - taper * 0.06;
+          float thickness = mix(${isEcho ? '0.13' : '0.28'}, 0.03, pow(taper, 1.35));
+          float innerR = outerR - thickness;
+
+          float radialPos = clamp((r - innerR) / max(0.02, outerR - innerR), 0.0, 1.0);
+          float bodyMask = smoothstep(0.0, 0.22, radialPos) * smoothstep(1.02, 0.92, radialPos);
+          // Razor incandescent outer cutting edge
+          float razorEdge = exp(-pow((r - (outerR - 0.02)) / 0.022, 2.0));
+
+          // Turbulent fiery solar-flame plasma ribbons streaming tangentially along the slash curve!
+          float streaks = fbmFlame(vec2(ang * 3.8 - uTime * 7.5, radialPos * 6.5 - uTime * 3.0));
+          float wisps = pow(fbmFlame(vec2(ang * 7.2 - uTime * 11.0, radialPos * 10.0)), 1.5);
+          float plasma = bodyMask * (0.38 + 0.85 * streaks) * (0.65 + 0.55 * wisps);
+
+          // Rich blazing crimson-orange solar fire -> deep 24K molten amber-gold -> razor incandescent gold rim
+          vec3 crimsonFire = vec3(1.00, 0.14, 0.00);
+          vec3 moltenGold  = vec3(1.00, 0.52, 0.03);
+          vec3 razorSun    = vec3(1.00, 0.86, 0.36);
+
+          vec3 col = mix(crimsonFire, moltenGold, clamp(radialPos * 1.12 + streaks * 0.32, 0.0, 1.0));
+          col = mix(col, razorSun, clamp(razorEdge * 0.90, 0.0, 1.0));
+
+          float energy = (plasma * ${isEcho ? '0.62' : '0.96'} + razorEdge * ${isEcho ? '0.72' : '1.18'}) * arcMask * uPower;
+          float alpha = clamp(energy * 0.84 * uIntensity, 0.0, 0.92);
+          if (alpha < 0.015) discard;
+          gl_FragColor = vec4(col * (${isEcho ? '1.05' : '1.22'}), alpha);
         }
       `,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
-    this.luciaSlashArc = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), this.luciaSlashMat);
-    this.luciaSlashArc.rotation.x = -Math.PI / 2; // Lies cleanly in horizontal XZ plane around underbarrel blade!
-    this.luciaSlashArc.frustumCulled = false;
-    this.luciaSlashArc.visible = false;
-    this.luciaGroup.add(this.luciaSlashArc);
 
-    // Subtle Rotating Golden Astrolabe Showcase Floor Rings (matches Lucia v10_showcase_contact_sheet Panels 2 & 9!)
-    this.luciaFloorGroup = new THREE.Group();
-    this.luciaFloorMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xf59e0b).multiplyScalar(1.15),
-      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    this.luciaSlashGroup = new THREE.Group();
+    this.luciaSlashGroup.visible = false;
+    this.luciaSlashMainMat = makeSlashMat(false);
+    this.luciaSlashEchoMat = makeSlashMat(true);
+    this.luciaSlashMain = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.66), this.luciaSlashMainMat);
+    this.luciaSlashMain.rotation.x = -Math.PI / 2;
+    this.luciaSlashEcho = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.54), this.luciaSlashEchoMat);
+    this.luciaSlashEcho.rotation.x = -Math.PI / 2;
+    this.luciaSlashEcho.position.y = 0.014;
+    this.luciaSlashEcho.rotation.z = 0.22;
+    this.luciaSlashMain.frustumCulled = false;
+    this.luciaSlashEcho.frustumCulled = false;
+    this.luciaSlashGroup.add(this.luciaSlashMain, this.luciaSlashEcho);
+    this.luciaGroup.add(this.luciaSlashGroup);
+
+    // 4E. 56 Ultra-Sleek Sharp 3D Golden Diamond Ember Slivers (replaces clunky fat white ovals!)
+    const sliverGeo = createGoldSliverGeometry();
+    this.luciaSliverMatGold = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffb422).multiplyScalar(1.38),
+      transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
-    const fRingA = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.468, 96), this.luciaFloorMat);
-    const fRingB = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.326, 72, 1, 0, Math.PI * 1.65), this.luciaFloorMat);
-    const fRingC = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.585, 96, 1, 0, Math.PI * 1.2), this.luciaFloorMat);
-    fRingA.rotation.x = -Math.PI / 2;
-    fRingB.rotation.x = -Math.PI / 2;
-    fRingC.rotation.x = -Math.PI / 2;
-    this.luciaFloorRings = [fRingA, fRingB, fRingC];
-    this.luciaFloorGroup.add(fRingA, fRingB, fRingC);
-    this.luciaGroup.add(this.luciaFloorGroup);
+    this.luciaSliverMatAmber = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff6b0a).multiplyScalar(1.42),
+      transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    this.luciaSlivers = [];
+    for (let i = 0; i < 56; i++) {
+      const mesh = new THREE.Mesh(sliverGeo, i % 3 === 0 ? this.luciaSliverMatAmber : this.luciaSliverMatGold);
+      mesh.frustumCulled = false;
+      this.luciaGroup.add(mesh);
+      // Distribute gracefully around the wide perimeter ring & drifting behind/beside the weapon (never clumped on top of sight!)
+      const ringAng = Math.random() * Math.PI * 2;
+      const ringRad = 0.22 + Math.random() * 0.42;
+      this.luciaSlivers.push({
+        mesh,
+        life: Math.random(),
+        speed: 0.16 + Math.random() * 0.22,
+        bx: Math.cos(ringAng) * ringRad * 1.15,
+        by: -0.14 + Math.random() * 0.22,
+        bz: Math.sin(ringAng) * ringRad * 0.85,
+        swayFreq: 1.2 + Math.random() * 1.4,
+        swayAmp: 0.012 + Math.random() * 0.022,
+        scale: 0.008 + Math.random() * 0.011, // crisp 8-19 mm slender shards!
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // 4F. High-Speed Fiery Solar Slash Sparks (spray cleanly off DawnFeather slash arc & underbarrel nozzle!)
+    this.luciaDustCount = 54;
+    this.luciaDustPos = new Float32Array(this.luciaDustCount * 3);
+    this.luciaDustMeta = Array.from({ length: this.luciaDustCount }, () => ({
+      life: Math.random(),
+      speed: 0.45 + Math.random() * 0.65,
+      ang: (Math.random() - 0.5) * 2.4,
+      rad: 0.14 + Math.random() * 0.24,
+      yOff: (Math.random() - 0.5) * 0.08
+    }));
+    this.luciaDustGeo = new THREE.BufferGeometry();
+    this.luciaDustGeo.setAttribute('position', new THREE.BufferAttribute(this.luciaDustPos, 3));
+    this.luciaDustMat = new THREE.PointsMaterial({
+      size: 0.009, map: this.sparkTex, color: new THREE.Color(0xffb830).multiplyScalar(1.85),
+      transparent: true, opacity: 0.84, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const dust = new THREE.Points(this.luciaDustGeo, this.luciaDustMat);
+    dust.frustumCulled = false;
+    this.luciaGroup.add(dust);
   }
 
   // ===== 5. TACTICAL OPTIC / GENERIC: Laser Sight Beam + Holographic Scan Frame =====
@@ -711,9 +871,11 @@ export class WeaponEnergyFX {
     this.modaoMistMat.opacity = THREE.MathUtils.clamp(0.14 * k + 0.06, 0.04, 0.30);
     this.flameOuterMat.opacity = THREE.MathUtils.clamp(0.58 * k + 0.18, 0.15, 0.95);
     this.flameCoreMat.opacity = THREE.MathUtils.clamp(0.68 * k + 0.20, 0.2, 0.98);
-    this.solarRingOuterMat.opacity = THREE.MathUtils.clamp(0.38 * k + 0.14, 0.12, 0.68);
-    this.solarRingInnerMat.opacity = THREE.MathUtils.clamp(0.32 * k + 0.12, 0.10, 0.60);
-    this.featherMatGold.opacity = THREE.MathUtils.clamp(0.62 * k + 0.20, 0.2, 0.94);
+    this.luciaGoldSolidMat.opacity = THREE.MathUtils.clamp(0.56 * k + 0.22, 0.18, 0.92);
+    this.luciaGoldSoftMat.opacity = THREE.MathUtils.clamp(0.28 * k + 0.14, 0.10, 0.62);
+    this.luciaAmberAccentMat.opacity = THREE.MathUtils.clamp(0.48 * k + 0.18, 0.15, 0.85);
+    this.luciaSliverMatGold.opacity = THREE.MathUtils.clamp(0.66 * k + 0.22, 0.20, 0.96);
+    this.luciaSliverMatAmber.opacity = THREE.MathUtils.clamp(0.60 * k + 0.20, 0.18, 0.92);
     this.opticBeamMat.opacity = THREE.MathUtils.clamp(0.20 * k + 0.08, 0.06, 0.42);
   }
 
@@ -1073,86 +1235,106 @@ export class WeaponEnergyFX {
   }
 
   _updateLucia(dt) {
-    // Anchor dual counter-rotating Solar Corona Halo Rings to SolarCore / Rotary Drum
-    const corePos = this._findPartPoint(['solarcore_holo', 'drum_gold', 'solarcore_shellglow'], [0, 0.04, 0]) || this.modelCenter;
-    this.solarHaloGroup.position.copy(corePos);
-
-    const t = this._reducedMotion ? 0 : this._time;
-    const haloScale = (0.92 + 0.15 * this.intensity + this.animBoost * 0.24) * (this.modelRadius / 0.48);
-    this.solarHaloGroup.scale.setScalar(haloScale);
-
-    // Graceful tilted celestial astrolabe orbits wrapping horizontally/diagonally around the weapon
-    this.haloRing1.rotation.set(Math.PI * 0.36, -0.25, t * 0.55);
-    this.haloRing2.rotation.set(-Math.PI * 0.30, 0.38, -t * 0.95);
-    this.haloRing3.rotation.set(Math.PI * 0.46, t * 0.38, 0.25);
-
-    // Floating sunlit golden-white feathers drifting gracefully upward
     const c = this.modelCenter;
     const scaleFactor = this.modelRadius / 0.48;
-    for (const f of this.feathers) {
-      if (!this._reducedMotion) f.life += dt * 0.24;
-      if (f.life >= 1.0) f.life -= 1.0;
-      const swayX = Math.sin(t * f.swayFreq + f.phase) * f.swayAmp;
-      const swayZ = Math.cos(t * f.swayFreq * 0.85 + f.phase) * f.swayAmp;
-      const yRise = (f.life - 0.25) * 0.34 * (1.0 + this.animBoost * 0.45);
-      f.mesh.position.set(
-        c.x + f.startOffset.x * scaleFactor + swayX,
-        c.y + f.startOffset.y * scaleFactor + yRise * scaleFactor,
-        c.z + f.startOffset.z * scaleFactor + swayZ
-      );
-      // Fade scale softly at birth & vanish
-      const env = Math.sin(f.life * Math.PI);
-      f.mesh.scale.setScalar(f.scale * scaleFactor * (0.45 + 0.75 * env) * (0.8 + 0.3 * this.intensity));
-      f.mesh.rotation.set(
-        0.5 * Math.sin(t * 1.4 + f.phase),
-        t * 0.9 + f.phase,
-        0.4 * Math.cos(t * 1.1 + f.phase)
-      );
-    }
-
-    const arr = this.luciaDustGeo.attributes.position.array;
-    for (let i = 0; i < this.luciaDustCount; i++) {
-      const d = this.luciaDustMeta[i];
-      if (!this._reducedMotion) d.life += dt * 0.32;
-      if (d.life >= 1.0) d.life -= 1.0;
-      arr[i * 3 + 0] = c.x + d.ox * scaleFactor + Math.sin(t + i) * 0.015;
-      arr[i * 3 + 1] = c.y + (d.oy + (d.life - 0.3) * 0.25) * scaleFactor;
-      arr[i * 3 + 2] = c.z + d.oz * scaleFactor + Math.cos(t * 0.9 + i) * 0.015;
-    }
-    this.luciaDustGeo.attributes.position.needsUpdate = true;
-
-    // Update DawnFeather Golden Plasma Crescent Slash Wave (matches Lucia V10 Panel 2!)
+    const t = this._reducedMotion ? 0 : this._time;
     const lSt = this.luciaState;
     const slashPower = lSt ? lSt.slashWave : 0;
-    if (slashPower > 0.015) {
-      const bladeBox = this._findPartBox(['dawnfeather', 'launcher_ivory']) || null;
-      const slashCenter = new THREE.Vector3();
-      if (bladeBox) {
-        bladeBox.getCenter(slashCenter);
-        slashCenter.x = bladeBox.min.x + 0.095;
-        slashCenter.y = bladeBox.min.y + 0.012;
-      } else {
-        slashCenter.copy(c).add(new THREE.Vector3(-this.modelRadius * 0.55, -this.modelRadius * 0.22, 0));
-      }
-      this.luciaSlashArc.position.copy(slashCenter);
-      const sc = (0.72 + slashPower * 0.58) * scaleFactor;
-      this.luciaSlashArc.scale.set(sc * 1.18, sc * 0.92, 1);
-      this.luciaSlashArc.rotation.z = Math.sin(t * 2.2) * 0.08;
-      this.luciaSlashMat.uniforms.uTime.value = t;
-      this.luciaSlashMat.uniforms.uPower.value = slashPower;
-      this.luciaSlashMat.uniforms.uIntensity.value = this.intensity;
-      this.luciaSlashArc.visible = true;
-    } else {
-      this.luciaSlashArc.visible = false;
-    }
+    const slashSweep = lSt ? lSt.slashSweep : 0.5;
+    const solarSurge = lSt ? lSt.solarSurge : 0;
 
-    // Update Rotating Golden Astrolabe Showcase Floor Rings (at Y = 0.002)
+    // 1. Sculpted Multi-Tier Floor Astrolabe Platform (y = 0.002)
     this.luciaFloorGroup.position.set(c.x, 0.002, c.z);
     this.luciaFloorGroup.scale.setScalar(scaleFactor);
-    this.luciaFloorRings[0].rotation.z = t * 0.22;
-    this.luciaFloorRings[1].rotation.z = -t * 0.36;
-    this.luciaFloorRings[2].rotation.z = t * 0.16;
-    this.luciaFloorMat.opacity = THREE.MathUtils.clamp((0.26 + this.animBoost * 0.22) * this.intensity, 0.10, 0.58);
+    this.luciaFloorInner.rotation.z = t * 0.24;
+    this.luciaFloorMid.rotation.z = -t * 0.16;
+    this.luciaFloorOuter.rotation.z = t * 0.09;
+    this.luciaFloorAuraMat.uniforms.uTime.value = t;
+    this.luciaFloorAuraMat.uniforms.uIntensity.value = this.intensity;
+    this.luciaFloorAuraMat.uniforms.uBoost.value = Math.max(slashPower, solarSurge);
+
+    // 2. Grand Outer Celestial Sanctuary Arches (anchored cleanly on floor Y=0.004, curving strictly above ground!)
+    this.luciaGrandGroup.position.set(c.x, 0.004, c.z);
+    this.luciaGrandGroup.scale.setScalar(scaleFactor);
+    // Gentle stately yaw sway around Y so arches frame the gun cleanly from behind without edge-on overlap
+    this.luciaGrandArc1.rotation.set(0.18, -0.32 + Math.sin(t * 0.18) * 0.16, 0);
+    this.luciaGrandArc2.rotation.set(-0.22, 0.42 + Math.cos(t * 0.14) * 0.14, 0);
+
+    // 3. Underbarrel【拂晓炎翎】Form-Fitting Fiery Blade Aura
+    const bladeBox = this._findPartBox(['dawnfeather', 'launcher_ivory']);
+    const bladeCenter = new THREE.Vector3();
+    if (bladeBox) {
+      bladeBox.getCenter(bladeCenter);
+      bladeCenter.x = bladeBox.min.x + 0.105;
+      bladeCenter.y = bladeBox.min.y + 0.016;
+    } else {
+      bladeCenter.copy(c).add(new THREE.Vector3(-this.modelRadius * 0.62, -this.modelRadius * 0.22, 0));
+    }
+    this.luciaBladeAura.position.copy(bladeCenter);
+    this.luciaBladeAura.scale.setScalar(scaleFactor * (1.0 + slashPower * 0.14));
+    this.luciaBladeAuraMat.uniforms.uTime.value = t;
+    this.luciaBladeAuraMat.uniforms.uIntensity.value = this.intensity;
+    this.luciaBladeAuraMat.uniforms.uBoost.value = Math.max(slashPower, solarSurge);
+
+    // 4. 【拂晓炎翎】Sweeping Multi-Layered Fiery Solar Katana Crescent Slash Wave (34%–82%)
+    if (slashPower > 0.015) {
+      this.luciaSlashGroup.visible = true;
+      this.luciaSlashGroup.position.copy(bladeCenter).add(new THREE.Vector3(0.04 * scaleFactor, -0.008 * scaleFactor, 0));
+      const sc = (0.78 + slashPower * 0.42) * scaleFactor;
+      this.luciaSlashGroup.scale.set(sc * 1.15, sc, sc * 0.96);
+      // Dynamic heroic 14 deg katana slash pitch
+      this.luciaSlashGroup.rotation.set(0.14, 0, -0.08);
+      for (const mat of [this.luciaSlashMainMat, this.luciaSlashEchoMat]) {
+        mat.uniforms.uTime.value = t;
+        mat.uniforms.uPower.value = slashPower;
+        mat.uniforms.uSweep.value = slashSweep;
+        mat.uniforms.uIntensity.value = this.intensity;
+      }
+    } else {
+      this.luciaSlashGroup.visible = false;
+    }
+
+    // 5. 56 Ultra-Sleek Sharp Golden Diamond Ember Slivers drifting around the dark sanctuary
+    for (const s of this.luciaSlivers) {
+      if (!this._reducedMotion) s.life = (s.life + dt * s.speed) % 1.0;
+      const swayX = Math.sin(t * s.swayFreq + s.phase) * s.swayAmp;
+      const swayZ = Math.cos(t * s.swayFreq * 0.85 + s.phase) * s.swayAmp;
+      const yRise = s.life * 0.48 * (1.0 + this.animBoost * 0.35);
+      s.mesh.position.set(
+        c.x + s.bx * scaleFactor + swayX,
+        Math.max(0.015, c.y + (s.by + yRise) * scaleFactor),
+        c.z + s.bz * scaleFactor + swayZ
+      );
+      const env = Math.sin(s.life * Math.PI);
+      const sc = s.scale * scaleFactor * (0.45 + 0.75 * env) * (0.85 + 0.25 * this.intensity);
+      s.mesh.scale.set(sc, sc * 1.35, sc);
+      s.mesh.rotation.set(t * 1.1 + s.phase, t * 1.5 + s.phase, 0.35 + Math.sin(t + s.phase) * 0.5);
+    }
+
+    // 6. High-Speed Fiery Solar Slash Sparks spraying off the sweeping DawnFeather crescent & nozzle
+    const arr = this.luciaDustGeo.attributes.position.array;
+    const sparkRadScale = 0.65 + slashPower * 1.15;
+    for (let i = 0; i < this.luciaDustCount; i++) {
+      const d = this.luciaDustMeta[i];
+      if (!this._reducedMotion) d.life = (d.life + dt * d.speed * (0.7 + slashPower * 0.9)) % 1.0;
+      const u = d.life;
+      if (slashPower > 0.08 && i < this.luciaDustCount * 0.65) {
+        // Spray tangentially along the sweeping fiery katana crescent!
+        const a = d.ang + (slashSweep - 0.5) * 1.4;
+        const r = (0.16 + u * d.rad) * sparkRadScale * scaleFactor;
+        arr[i * 3 + 0] = bladeCenter.x - Math.cos(a) * r;
+        arr[i * 3 + 1] = bladeCenter.y + d.yOff * scaleFactor + u * 0.08 * scaleFactor;
+        arr[i * 3 + 2] = bladeCenter.z + Math.sin(a) * r;
+      } else {
+        // Fine golden ember motes rising gracefully near the outer astrolabe sanctuary
+        const a = d.ang * 2.6 + t * 0.25;
+        const r = (0.28 + d.rad) * scaleFactor;
+        arr[i * 3 + 0] = c.x + Math.cos(a) * r;
+        arr[i * 3 + 1] = 0.02 + u * 0.42 * scaleFactor;
+        arr[i * 3 + 2] = c.z + Math.sin(a) * r * 0.8;
+      }
+    }
+    this.luciaDustGeo.attributes.position.needsUpdate = true;
   }
 
   _updateOptic(dt) {
