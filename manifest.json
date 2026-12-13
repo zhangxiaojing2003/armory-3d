@@ -17,7 +17,7 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 27584336,
+      "size_bytes": 27575464,
       "meta": {
         "nodes": 15,
         "meshes": 13,
@@ -41,11 +41,11 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 19426540,
+      "size_bytes": 19482020,
       "meta": {
-        "nodes": 24,
-        "meshes": 20,
-        "materials": 1,
+        "nodes": 25,
+        "meshes": 21,
+        "materials": 2,
         "has_emissive": true,
         "animations": []
       }
@@ -65,11 +65,11 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 19522268,
+      "size_bytes": 26955504,
       "meta": {
-        "nodes": 16,
-        "meshes": 16,
-        "materials": 1,
+        "nodes": 21,
+        "meshes": 17,
+        "materials": 2,
         "has_emissive": true,
         "animations": []
       }
@@ -89,11 +89,11 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 21326448,
+      "size_bytes": 26298748,
       "meta": {
-        "nodes": 23,
-        "meshes": 23,
-        "materials": 3,
+        "nodes": 29,
+        "meshes": 25,
+        "materials": 5,
         "has_emissive": true,
         "animations": []
       }
@@ -113,11 +113,11 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 258244,
+      "size_bytes": 381876,
       "meta": {
-        "nodes": 26,
-        "meshes": 17,
-        "materials": 12,
+        "nodes": 28,
+        "meshes": 20,
+        "materials": 13,
         "has_emissive": true,
         "animations": []
       }

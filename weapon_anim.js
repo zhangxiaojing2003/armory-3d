@@ -173,11 +173,12 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
 
     for (const p of parts) {
       if (matchName(p, ['battery_cap', 'battery_wire_loop'])) {
-        p.animOffset.set(0.014 * capPull, 0, 0);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), capSpin);
+        // Forward lens & battery cap now aligned along -X (firearms standard!)
+        p.animOffset.set(-0.014 * capPull, 0, 0);
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -capSpin);
       } else if (matchName(p, ['qd_lever'])) {
-        p.animOffset.set(0, 0, 0.006 * leverOpen);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.45 * leverOpen);
+        p.animOffset.set(0, 0, -0.006 * leverOpen);
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.45 * leverOpen);
       } else if (matchName(p, ['turret_upper', 'turret_lower'])) {
         p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), turretSpin);
       }

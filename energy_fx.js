@@ -473,10 +473,10 @@ export class WeaponEnergyFX {
     this.opticGroup = new THREE.Group();
     this.group.add(this.opticGroup);
 
-    // Razor-thin precision laser sight beam projecting out of lens along +X
+    // Razor-thin precision laser sight beam projecting out of lens along -X (firearms standard!)
     const beamGeo = new THREE.CylinderGeometry(0.00018, 0.00042, 0.105, 10, 1, true);
-    beamGeo.rotateZ(-Math.PI / 2);
-    beamGeo.translate(0.0525, 0, 0);
+    beamGeo.rotateZ(Math.PI / 2);
+    beamGeo.translate(-0.0525, 0, 0);
     this.opticBeamMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(0x22d3ee).multiplyScalar(1.25),
       transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
@@ -486,8 +486,8 @@ export class WeaponEnergyFX {
 
     // Crisp razor-thin red tactical laser core
     const redGeo = new THREE.CylinderGeometry(0.00010, 0.00010, 0.105, 8, 1, true);
-    redGeo.rotateZ(-Math.PI / 2);
-    redGeo.translate(0.0525, 0, 0);
+    redGeo.rotateZ(Math.PI / 2);
+    redGeo.translate(-0.0525, 0, 0);
     this.opticRedMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(0xff3b30).multiplyScalar(1.85),
       transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false
@@ -870,7 +870,7 @@ export class WeaponEnergyFX {
   }
 
   _updateOptic(dt) {
-    const lensPos = this._findPartPoint(['reticle_cyan', 'optical_lens'], [0.4, 0, 0]) || this.modelCenter;
+    const lensPos = this._findPartPoint(['reticle_cyan', 'optical_lens'], [-0.4, 0, 0]) || this.modelCenter;
     this.opticBeam.position.copy(lensPos);
     this.opticRedCore.position.copy(lensPos);
     const s = Math.max(0.4, this.modelRadius / 0.048);
@@ -878,7 +878,7 @@ export class WeaponEnergyFX {
     this.opticRedCore.scale.set(s * (0.9 + 0.25 * this.intensity), s, s);
 
     const t = this._reducedMotion ? 0.5 : (this._time * 0.72) % 1.0;
-    const scanDist = (0.008 + t * 0.048) * s;
+    const scanDist = -(0.008 + t * 0.048) * s;
     this.opticScanFrame.position.copy(lensPos).add(new THREE.Vector3(scanDist, 0, 0));
     this.opticScanFrame.scale.setScalar(s * (0.85 + t * 0.48));
     this.opticScanMat.opacity = (1.0 - t) * 0.78 * this.intensity;

@@ -259,6 +259,8 @@ finalComposer.addPass(new OutputPass());
 
 // Pure black depth-occluder for non-emissive surfaces during Selective Bloom Pass
 const darkOccluderMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+// Transparent non-emissive decal cards (e.g. laser-etched markings) must NOT cast opaque black blocks in Pass 1
+const invisibleBloomMat = new THREE.MeshBasicMaterial({ visible: false });
 const pureBlackBg = new THREE.Color(0x000000);
 
 const energyFx = new WeaponEnergyFX(scene);
@@ -409,12 +411,18 @@ function applyMode(modeKey) {
   });
 
   for (const part of state.parts) {
-    if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible;
+    const isTransparentDecal = Boolean(
+      part.origMat && !Array.isArray(part.origMat) && part.origMat.transparent && part.origMat.name !== 'coated_optic_glass'
+    );
+    if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible && !isTransparentDecal;
     if (modeKey === 'pbr') {
+      part.obj.visible = part.visible;
       part.obj.material = part.origMat;
     } else if (modeKey === 'wire') {
+      part.obj.visible = part.visible && !isTransparentDecal;
       part.obj.material = clayWireBase;
     } else {
+      part.obj.visible = part.visible && !isTransparentDecal;
       part.obj.material = clayMaterial;
     }
   }
@@ -655,7 +663,7 @@ function makeBloomOnlyMaterial(origMat) {
     const hasEmissiveMap = Boolean(m.emissiveMap);
     const hasEmissiveColor = Boolean(m.emissive && m.emissive.getHex() > 0);
     if (!hasEmissiveMap && !hasEmissiveColor) {
-      return darkOccluderMat;
+      return m.transparent ? invisibleBloomMat : darkOccluderMat;
     }
     const baseCol = hasEmissiveColor ? m.emissive.clone() : new THREE.Color(0xffffff);
     const mul = hasEmissiveMap ? 1.15 : 1.35;
@@ -678,9 +686,9 @@ function disposeCurrentModel() {
     state.animAction = null;
   }
   for (const part of state.parts) {
-    if (part.bloomMat && part.bloomMat !== darkOccluderMat) {
+    if (part.bloomMat && part.bloomMat !== darkOccluderMat && part.bloomMat !== invisibleBloomMat) {
       const bm = Array.isArray(part.bloomMat) ? part.bloomMat : [part.bloomMat];
-      bm.forEach((m) => { if (m && m !== darkOccluderMat) m.dispose(); });
+      bm.forEach((m) => { if (m && m !== darkOccluderMat && m !== invisibleBloomMat) m.dispose(); });
     }
   }
   if (state.rootGroup) {
