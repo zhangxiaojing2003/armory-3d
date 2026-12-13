@@ -369,14 +369,8 @@ export class WeaponEnergyFX {
       this.flameSheets.push({ mesh: m, baseScale: m.scale.clone(), phase: i * 1.4 });
     }
 
-    // Subtle heat ring around the rotary drum
-    this.dragonRingMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xff6b1a).multiplyScalar(1.38),
-      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
-    });
-    this.dragonHeatRing = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.0725, 48), this.dragonRingMat);
-    this.dragonHeatRing.frustumCulled = false;
-    this.dragonGroup.add(this.dragonHeatRing);
+    // (Coaxial 8-segment molten drum turbine rings are now rendered by LivingWeaponEnergy in living_energy.js)
+    this.dragonHeatRing = null;
 
     // 72 rushing molten embers spraying forward & upward from flame nozzle and quad barrels
     this.emberCount = 72;
@@ -790,15 +784,7 @@ export class WeaponEnergyFX {
       );
     }
 
-    if (drumBox) {
-      const dc = new THREE.Vector3();
-      drumBox.getCenter(dc);
-      this.dragonHeatRing.position.set(dc.x, dc.y, dc.z + (drumBox.max.z - dc.z) * 0.92);
-      this.dragonHeatRing.rotation.z = t * 1.2;
-      this.dragonHeatRing.visible = true;
-    } else {
-      this.dragonHeatRing.visible = false;
-    }
+    // Coaxial drum turbine shader lives in LivingWeaponEnergy (properly aligned to drum X-axis YZ faces)
 
     // Rushing molten ember sparks shooting out from nozzle + rising along quad barrels
     const arr = this.emberGeo.attributes.position.array;

@@ -111,8 +111,8 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
 
     for (const p of parts) {
       if (matchName(p, ['rotarydrum_cage', 'rotarydrum_8shells'])) {
-        // Drum cylinder axis lies along Z in glTF Y-up space (Y in Blender)
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), drumAngle);
+        // Coaxial rotary drum cylinder axis lies along X (barrel axis)
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), drumAngle);
       } else if (matchName(p, ['quadbarrels_upper'])) {
         p.animOffset.set(0.026 * Math.max(0, upperRecoil), 0, 0);
       } else if (matchName(p, ['quadbarrels_lower'])) {
@@ -142,7 +142,8 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
 
     for (const p of parts) {
       if (matchName(p, ['drum_gold', 'drum_ivory', 'drum_dark', 'drum_shells', 'drum_solarcore'])) {
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), drumAngle);
+        // Coaxial solar rotary drum axis lies along X (barrel axis)
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), drumAngle);
       } else if (matchName(p, ['plasmablade', 'dawnfeather'])) {
         p.animOffset.set(-0.11 * bladeDeploy, -0.028 * bladeDeploy, 0);
         p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.14 * bladeDeploy);

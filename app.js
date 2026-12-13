@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { WeaponEnergyFX, FX_PRESETS, detectWeaponPreset } from './energy_fx.js';
 import { evaluateInspectTimeline } from './weapon_anim.js';
+import { LivingWeaponEnergy, installLivingEmissiveShader } from './living_energy.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -261,6 +262,7 @@ const darkOccluderMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
 const pureBlackBg = new THREE.Color(0x000000);
 
 const energyFx = new WeaponEnergyFX(scene);
+const livingEnergy = new LivingWeaponEnergy(scene);
 
 // Interactive per-part TransformControls using a world-centroid proxy object
 // (so gizmo always snaps cleanly to the part's real geometric center even when mesh origin is at (0,0,0))
@@ -388,6 +390,9 @@ function applyEnergyFx() {
   }
   const show = state.fxEnabled && state.mode === 'pbr';
   energyFx.setEnabled(show);
+  livingEnergy.setPreset(chosenPreset);
+  livingEnergy.setIntensity(state.fxIntensity);
+  livingEnergy.setEnabled(state.mode === 'pbr');
 }
 
 function applyBloom() {
@@ -512,12 +517,15 @@ function setAnimProgress(t) {
     state.animAction.time = state.animProgress * state.animDuration;
     state.mixer.update(0);
     state.animStageText = '内置骨骼动画';
-    energyFx.setAnimBoost(Math.sin(state.animProgress * Math.PI) * 0.5);
+    const b = Math.sin(state.animProgress * Math.PI) * 0.5;
+    energyFx.setAnimBoost(b);
+    livingEnergy.setAnimBoost(b);
   } else {
     const presetKey = detectWeaponPreset(state.activeAsset);
     const info = evaluateInspectTimeline(presetKey, state.parts, state.animProgress);
     state.animStageText = state.animProgress <= 0.001 ? '待机展示' : info.stageLabel;
     energyFx.setAnimBoost(info.fxBoost);
+    livingEnergy.setAnimBoost(info.fxBoost);
     applyCompositePartTransforms();
     if (!_isDraggingPart) syncDragProxyToSelectedPart();
   }
@@ -981,6 +989,10 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     wf.visible = (state.mode === 'wire');
     obj.add(wf);
 
+    const bloomMat = makeBloomOnlyMaterial(obj.material);
+    installLivingEmissiveShader(obj.material, livingEnergy.sharedUniforms, false);
+    installLivingEmissiveShader(bloomMat, livingEnergy.sharedUniforms, true);
+
     state.parts.push({
       id: `${idx}_${obj.name || 'part'}`,
       name: obj.name || `Part_${idx}`,
@@ -996,7 +1008,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       manualOffset: new THREE.Vector3(),
       manualQuat: new THREE.Quaternion(),
       origMat: obj.material,
-      bloomMat: makeBloomOnlyMaterial(obj.material),
+      bloomMat,
       wireObj: wf,
       visible: true
     });
@@ -1029,9 +1041,10 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     setCameraView('hero');
   }
 
-  // Bind weapon-specific VFX system
+  // Bind weapon-specific VFX & real-time living energy shaders
   const detectedFx = detectWeaponPreset(asset);
   energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
+  livingEnergy.bindModel(state.parts, state.modelCenter, detectedFx);
 
   applyMode(state.mode);
   applyExplode(state.explode);
@@ -1618,6 +1631,7 @@ function animate() {
   }
   controls.update();
   energyFx.update(dt, camera);
+  livingEnergy.update(dt);
 
   if (state.bloomEnabled && state.mode === 'pbr') {
     // Pass 1: Pure Emissive + Weapon VFX Selective Bloom (mask metal & gizmo out -> zero glare)
