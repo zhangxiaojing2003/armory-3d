@@ -103,11 +103,11 @@
         <div class="select-group">
           <select id="select-fx" class="native-select" aria-label="能量特效风格">
             <option value="auto">自动匹配当前装备</option>
-            <option value="thor">雷神 · 电光冰蓝</option>
-            <option value="modao">魔刀 · 暗紫碎雷</option>
-            <option value="dragon">飓风之龙 · 赤橙龙焰</option>
-            <option value="lucia">露西亚 · 晨曦金焰</option>
-            <option value="optic">全息 · 青光微脉冲</option>
+            <option value="thor">雷神 · 高压电弧</option>
+            <option value="modao">魔刀 · 千刃紫雾</option>
+            <option value="dragon">飓风之龙 · 龙炎喷射</option>
+            <option value="lucia">露西亚 · 日冕光羽</option>
+            <option value="optic">全息 · 激光扫描</option>
           </select>
         </div>
 
@@ -121,7 +121,7 @@
       </section>
 
       <section class="section-block">
-        <h2 class="section-title">结构拆解与展台</h2>
+        <h2 class="section-title">结构拆解与自由拖拽</h2>
 
         <div class="slider-group" style="margin-top: 4px;">
           <div class="slider-header">
@@ -129,6 +129,25 @@
             <span id="val-explode" class="control-value tabular">0%</span>
           </div>
           <input id="slider-explode" type="range" min="0" max="1" step="0.01" value="0" />
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">自由拖拽单个模块</span>
+          <label class="switch">
+            <input id="toggle-drag" type="checkbox" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <div id="drag-tools" class="drag-tools hidden">
+          <div id="seg-gizmo" class="segmented full-width" role="group" aria-label="拖拽模式">
+            <button data-gmode="translate" class="active">自由移动</button>
+            <button data-gmode="rotate">自由旋转</button>
+          </div>
+          <div class="drag-hint-row">
+            <span id="drag-selected-label" class="control-value">点击模型任意模块即可拖动</span>
+            <button id="btn-reset-parts" class="action-link">全部归位</button>
+          </div>
         </div>
 
         <div class="control-row">
@@ -148,14 +167,6 @@
         </div>
       </section>
 
-      <section id="anim-block" class="section-block anim-block hidden">
-        <h2 class="section-title">动画播放</h2>
-        <div class="control-row">
-          <button id="btn-anim-play" class="action-link">暂停</button>
-          <input id="slider-anim" type="range" min="0" max="1" step="0.005" value="0" />
-        </div>
-      </section>
-
       <section class="section-block">
         <h2 id="parts-title" class="section-title">独立分件</h2>
         <ul id="parts-list" class="parts-list"></ul>
@@ -163,19 +174,28 @@
     </div>
   </aside>
 
-  <nav class="camera-dock" aria-label="机位视角与缩放">
-    <div id="seg-view" class="segmented">
-      <button data-view="hero" class="active">3/4 视角</button>
-      <button data-view="side">正侧视图</button>
-      <button data-view="top">俯视视图</button>
-      <button data-view="rear">背面视角</button>
+  <div class="bottom-dock-stack">
+    <div class="timeline-dock" aria-label="展示动画进度控制">
+      <button id="btn-anim-play" class="timeline-btn" title="播放 / 暂停展示动画">播放</button>
+      <input id="slider-anim" class="timeline-slider" type="range" min="0" max="1" step="0.002" value="0" aria-label="动画进度条" />
+      <span id="anim-stage-label" class="timeline-stage tabular">0% · 待机展示</span>
+      <button id="btn-anim-reset" class="timeline-btn" title="动画归零">归零</button>
     </div>
-    <div class="segmented" role="group" aria-label="缩放控制">
-      <button id="btn-zoom-out" title="缩小 (-)">−</button>
-      <button id="btn-zoom-reset" title="重置镜头 (R)">100%</button>
-      <button id="btn-zoom-in" title="放大 (+)">+</button>
-    </div>
-  </nav>
+
+    <nav class="camera-dock" aria-label="机位视角与缩放">
+      <div id="seg-view" class="segmented">
+        <button data-view="hero" class="active">3/4 视角</button>
+        <button data-view="side">正侧视图</button>
+        <button data-view="top">俯视视图</button>
+        <button data-view="rear">背面视角</button>
+      </div>
+      <div class="segmented" role="group" aria-label="缩放控制">
+        <button id="btn-zoom-out" title="缩小 (-)">−</button>
+        <button id="btn-zoom-reset" title="重置镜头 (R)">100%</button>
+        <button id="btn-zoom-in" title="放大 (+)">+</button>
+      </div>
+    </nav>
+  </div>
 
   <div id="loading-scrim" class="loading-scrim">正在加载模型...</div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

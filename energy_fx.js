@@ -1,67 +1,22 @@
 import * as THREE from 'three';
 
 /**
- * Dynamic 3D Weapon Energy Arc, Aura Light & Spark System
- * Tailored per weapon family (Thor, Modao, Hurricane Dragon, Lucia, Tactical Optics)
- * Anchors directly onto real sub-parts and tracks live exploded view seamlessly.
+ * Multi-Archetype 3D Weapon VFX Engine (5 genuinely distinct visual systems!)
+ *  - thor   : High-Voltage Electric-Blue Lightning Arcs + Sparks
+ *  - modao  : Floating Voronoi Purple Crystal Shards + Swirling Dark Shadow Aura Mist
+ *  - dragon : Volumetric DragonFlame Jet Plume from underbarrel launcher + Molten Embers
+ *  - lucia  : Counter-Rotating 3D Golden Solar Corona Halo Rings + Floating Radiant Feathers
+ *  - optic  : Precision Tactical Laser Sight Beam + Holographic Rangefinder Scan Pulse
+ *
+ * All meshes sit in the Selective Bloom pass so weapons stay crisp and glare-free.
  */
 
 export const FX_PRESETS = {
-  thor: {
-    label: '雷神 · 电光冰蓝',
-    coreColor: new THREE.Color(0xb8efff).multiplyScalar(2.35),
-    glowColor: new THREE.Color(0x0d88ff).multiplyScalar(1.85),
-    sparkColor: new THREE.Color(0x52c8ff).multiplyScalar(2.1),
-    auraHex: 0x2299ff,
-    boltsPerFrame: 6,
-    jitter: 0.052,
-    widthMul: 1.0,
-    sparkRise: 0.18
-  },
-  modao: {
-    label: '魔刀 · 暗紫碎雷',
-    coreColor: new THREE.Color(0xebd1ff).multiplyScalar(2.25),
-    glowColor: new THREE.Color(0x8c2eff).multiplyScalar(1.85),
-    sparkColor: new THREE.Color(0x64d2ff).multiplyScalar(2.1),
-    auraHex: 0x9b4dff,
-    boltsPerFrame: 5,
-    jitter: 0.046,
-    widthMul: 0.95,
-    sparkRise: 0.22
-  },
-  dragon: {
-    label: '飓风之龙 · 赤橙龙焰',
-    coreColor: new THREE.Color(0xffe0b8).multiplyScalar(2.35),
-    glowColor: new THREE.Color(0xff4a12).multiplyScalar(1.90),
-    sparkColor: new THREE.Color(0xff9430).multiplyScalar(2.35),
-    auraHex: 0xff5a1f,
-    boltsPerFrame: 6,
-    jitter: 0.056,
-    widthMul: 1.08,
-    sparkRise: 0.34
-  },
-  lucia: {
-    label: '露西亚 · 晨曦金焰',
-    coreColor: new THREE.Color(0xfff1c7).multiplyScalar(2.25),
-    glowColor: new THREE.Color(0xf59e0b).multiplyScalar(1.80),
-    sparkColor: new THREE.Color(0xfde047).multiplyScalar(2.2),
-    auraHex: 0xf5a623,
-    boltsPerFrame: 6,
-    jitter: 0.042,
-    widthMul: 0.92,
-    sparkRise: 0.26
-  },
-  optic: {
-    label: '全息 · 青光微脉冲',
-    coreColor: new THREE.Color(0xcffafe).multiplyScalar(2.1),
-    glowColor: new THREE.Color(0x06b6d4).multiplyScalar(1.65),
-    sparkColor: new THREE.Color(0x67e8f9).multiplyScalar(1.95),
-    auraHex: 0x06b6d4,
-    boltsPerFrame: 4,
-    jitter: 0.036,
-    widthMul: 0.72,
-    sparkRise: 0.16
-  }
+  thor:   { label: '雷神 · 高压电弧' },
+  modao:  { label: '魔刀 · 千刃紫雾' },
+  dragon: { label: '飓风之龙 · 龙炎喷射' },
+  lucia:  { label: '露西亚 · 日冕光羽' },
+  optic:  { label: '全息 · 激光扫描' }
 };
 
 export function detectWeaponPreset(asset) {
@@ -75,16 +30,16 @@ export function detectWeaponPreset(asset) {
   return 'optic';
 }
 
-function createSparkTexture() {
+// ---------------------------------------------------------------------------
+// Procedural Canvas Textures (zero external network assets)
+// ---------------------------------------------------------------------------
+function makeRadialSprite(stops) {
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
-  g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  g.addColorStop(0.28, 'rgba(235,248,255,0.85)');
-  g.addColorStop(0.62, 'rgba(150,210,255,0.22)');
-  g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
@@ -92,12 +47,57 @@ function createSparkTexture() {
   return tex;
 }
 
+function makeFlameTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  // Elongated fiery jet gradient from hot white-gold nozzle (y=256) to crimson tip (y=0)
+  const g = ctx.createLinearGradient(0, 256, 0, 0);
+  g.addColorStop(0.0, 'rgba(255,255,220,0.95)');
+  g.addColorStop(0.18, 'rgba(255,190,65,0.90)');
+  g.addColorStop(0.50, 'rgba(255,85,15,0.68)');
+  g.addColorStop(0.82, 'rgba(200,25,5,0.22)');
+  g.addColorStop(1.0, 'rgba(120,0,0,0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 256);
+
+  // Taper edges horizontally with radial soft mask
+  ctx.globalCompositeOperation = 'destination-in';
+  const hg = ctx.createLinearGradient(0, 0, 128, 0);
+  hg.addColorStop(0.0, 'rgba(0,0,0,0)');
+  hg.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+  hg.addColorStop(0.50, 'rgba(255,255,255,1.0)');
+  hg.addColorStop(0.75, 'rgba(255,255,255,0.85)');
+  hg.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(0, 0, 128, 256);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------------------------------------------------------------------------
+// Lightning Ribbon helpers (used exclusively by M4A1-Thor)
+// ---------------------------------------------------------------------------
+function createRibbonGeometry(numPoints) {
+  const geo = new THREE.BufferGeometry();
+  const positions = new Float32Array(numPoints * 2 * 3);
+  const indices = [];
+  for (let i = 0; i < numPoints - 1; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
 function updateRibbonGeometry(geo, points, cameraPos, halfWidth) {
   const count = points.length;
   if (count < 2) return;
-  const posAttr = geo.attributes.position;
-  const arr = posAttr.array;
-
+  const arr = geo.attributes.position.array;
   const segDir = new THREE.Vector3();
   const toCam = new THREE.Vector3();
   const side = new THREE.Vector3();
@@ -107,7 +107,6 @@ function updateRibbonGeometry(geo, points, cameraPos, halfWidth) {
     if (i === 0) segDir.subVectors(points[1], p);
     else if (i === count - 1) segDir.subVectors(p, points[i - 1]);
     else segDir.subVectors(points[i + 1], points[i - 1]);
-
     if (segDir.lengthSq() < 1e-10) segDir.set(1, 0, 0);
     segDir.normalize();
 
@@ -117,35 +116,17 @@ function updateRibbonGeometry(geo, points, cameraPos, halfWidth) {
     side.normalize();
 
     const t = i / (count - 1);
-    const taper = Math.sin(t * Math.PI);
-    const w = halfWidth * (0.22 + 0.78 * taper);
-
-    const base = i * 6;
-    arr[base + 0] = p.x + side.x * w;
-    arr[base + 1] = p.y + side.y * w;
-    arr[base + 2] = p.z + side.z * w;
-    arr[base + 3] = p.x - side.x * w;
-    arr[base + 4] = p.y - side.y * w;
-    arr[base + 5] = p.z - side.z * w;
+    const w = halfWidth * (0.22 + 0.78 * Math.sin(t * Math.PI));
+    const b = i * 6;
+    arr[b + 0] = p.x + side.x * w;
+    arr[b + 1] = p.y + side.y * w;
+    arr[b + 2] = p.z + side.z * w;
+    arr[b + 3] = p.x - side.x * w;
+    arr[b + 4] = p.y - side.y * w;
+    arr[b + 5] = p.z - side.z * w;
   }
-  posAttr.needsUpdate = true;
+  geo.attributes.position.needsUpdate = true;
   geo.computeBoundingSphere();
-}
-
-function createRibbonGeometry(numPoints) {
-  const geo = new THREE.BufferGeometry();
-  const positions = new Float32Array(numPoints * 2 * 3);
-  const indices = [];
-  for (let i = 0; i < numPoints - 1; i++) {
-    const a = i * 2;
-    const b = a + 1;
-    const c = a + 2;
-    const d = a + 3;
-    indices.push(a, b, c, b, d, c);
-  }
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  return geo;
 }
 
 function buildLightningPath(start, end, numSegments, jitterScale, archOutVec) {
@@ -153,7 +134,6 @@ function buildLightningPath(start, end, numSegments, jitterScale, archOutVec) {
   const span = start.distanceTo(end);
   let disp = span * jitterScale;
   let curr = [start.clone(), end.clone()];
-
   for (let s = 0; s < steps; s++) {
     const next = [curr[0]];
     for (let i = 0; i < curr.length - 1; i++) {
@@ -161,11 +141,8 @@ function buildLightningPath(start, end, numSegments, jitterScale, archOutVec) {
       mid.x += (Math.random() - 0.5) * 2.0 * disp;
       mid.y += (Math.random() - 0.5) * 2.0 * disp;
       mid.z += (Math.random() - 0.5) * 2.0 * disp;
-      if (s === 0 && archOutVec) {
-        mid.addScaledVector(archOutVec, span * 0.085);
-      }
-      next.push(mid);
-      next.push(curr[i + 1]);
+      if (s === 0 && archOutVec) mid.addScaledVector(archOutVec, span * 0.085);
+      next.push(mid, curr[i + 1]);
     }
     curr = next;
     disp *= 0.54;
@@ -173,6 +150,40 @@ function buildLightningPath(start, end, numSegments, jitterScale, archOutVec) {
   return curr;
 }
 
+// ---------------------------------------------------------------------------
+// Custom 3D Geometries for Shards (Modao) & Feathers (Lucia)
+// ---------------------------------------------------------------------------
+function createCrystalShardGeometry() {
+  // Razor-sharp asymmetric elongated Voronoi blade splinter
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.72);
+  shape.lineTo(0.20, 0.14);
+  shape.lineTo(0.11, -0.54);
+  shape.lineTo(0, -0.66);
+  shape.lineTo(-0.16, -0.26);
+  shape.lineTo(-0.22, 0.22);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.045, bevelEnabled: false });
+  geo.center();
+  return geo;
+}
+
+function createFeatherGeometry() {
+  // Graceful tapered angelic radiant feather blade
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.65);
+  shape.quadraticCurveTo(0.22, 0.25, 0.14, -0.25);
+  shape.quadraticCurveTo(0.05, -0.52, 0, -0.65);
+  shape.quadraticCurveTo(-0.05, -0.52, -0.14, -0.25);
+  shape.quadraticCurveTo(-0.22, 0.25, 0, 0.65);
+  const geo = new THREE.ShapeGeometry(shape, 8);
+  geo.center();
+  return geo;
+}
+
+// ---------------------------------------------------------------------------
+// Main Multi-System VFX Controller
+// ---------------------------------------------------------------------------
 export class WeaponEnergyFX {
   constructor(scene) {
     this.scene = scene;
@@ -183,162 +194,444 @@ export class WeaponEnergyFX {
     this.enabled = false;
     this.presetKey = 'thor';
     this.intensity = 1.0;
+    this.animBoost = 0.0; // Driven by inspect timeline (e.g. shatter peak / flame surge / halo expand)
+
     this.parts = [];
     this.modelRadius = 0.5;
     this.modelCenter = new THREE.Vector3();
-
-    this.numSegs = 16;
-    this.maxMainBolts = 7;
-    this.maxBranchBolts = 6;
-
-    this.coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-
-    this.glowMat = new THREE.MeshBasicMaterial({
-      color: 0x0d88ff,
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-
-    this.mainBolts = [];
-    for (let i = 0; i < this.maxMainBolts; i++) {
-      const coreGeo = createRibbonGeometry(this.numSegs + 1);
-      const glowGeo = createRibbonGeometry(this.numSegs + 1);
-      const coreMesh = new THREE.Mesh(coreGeo, this.coreMat);
-      const glowMesh = new THREE.Mesh(glowGeo, this.glowMat);
-      coreMesh.frustumCulled = false;
-      glowMesh.frustumCulled = false;
-      this.group.add(glowMesh);
-      this.group.add(coreMesh);
-      this.mainBolts.push({
-        coreGeo,
-        glowGeo,
-        coreMesh,
-        glowMesh,
-        points: [],
-        widthScale: 0.75 + Math.random() * 0.5
-      });
-    }
-
-    this.branchBolts = [];
-    for (let i = 0; i < this.maxBranchBolts; i++) {
-      const coreGeo = createRibbonGeometry(9);
-      const glowGeo = createRibbonGeometry(9);
-      const coreMesh = new THREE.Mesh(coreGeo, this.coreMat);
-      const glowMesh = new THREE.Mesh(glowGeo, this.glowMat);
-      coreMesh.frustumCulled = false;
-      glowMesh.frustumCulled = false;
-      this.group.add(glowMesh);
-      this.group.add(coreMesh);
-      this.branchBolts.push({ coreGeo, glowGeo, coreMesh, glowMesh, points: [] });
-    }
-
-    // Floating sparks / embers
-    this.sparkCount = 48;
-    this.sparkPositions = new Float32Array(this.sparkCount * 3);
-    this.sparkVel = [];
-    this.sparkLife = new Float32Array(this.sparkCount);
-    for (let i = 0; i < this.sparkCount; i++) {
-      this.sparkVel.push(new THREE.Vector3());
-      this.sparkLife[i] = Math.random();
-    }
-    this.sparkGeo = new THREE.BufferGeometry();
-    this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPositions, 3));
-    this.sparkTex = createSparkTexture();
-    this.sparkMat = new THREE.PointsMaterial({
-      size: 0.01,
-      map: this.sparkTex,
-      color: 0x52c8ff,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      sizeAttenuation: true
-    });
-    this.sparks = new THREE.Points(this.sparkGeo, this.sparkMat);
-    this.sparks.frustumCulled = false;
-    this.group.add(this.sparks);
-
-    this._accum = 0;
     this._time = 0;
+    this._accum = 0;
     this._reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.sparkTex = makeRadialSprite([
+      [0.0, 'rgba(255,255,255,1.0)'],
+      [0.3, 'rgba(220,245,255,0.85)'],
+      [0.65, 'rgba(130,195,255,0.22)'],
+      [1.0, 'rgba(0,0,0,0.0)']
+    ]);
+    this.mistTex = makeRadialSprite([
+      [0.0, 'rgba(175,90,255,0.55)'],
+      [0.4, 'rgba(120,38,225,0.32)'],
+      [0.75, 'rgba(60,18,140,0.10)'],
+      [1.0, 'rgba(0,0,0,0.0)']
+    ]);
+    this.flameTex = makeFlameTexture();
+
+    this._initThorSystem();
+    this._initModaoSystem();
+    this._initDragonSystem();
+    this._initLuciaSystem();
+    this._initOpticSystem();
+
     this.applyPreset('thor');
     this.group.visible = false;
   }
 
+  // ===== 1. M4A1-THOR: High-Voltage Electric-Blue Lightning Arcs =====
+  _initThorSystem() {
+    this.thorGroup = new THREE.Group();
+    this.group.add(this.thorGroup);
+
+    this.thorCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xb8efff).multiplyScalar(2.35),
+      transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.thorGlowMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x0d88ff).multiplyScalar(1.85),
+      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    this.thorBolts = [];
+    for (let i = 0; i < 6; i++) {
+      const coreGeo = createRibbonGeometry(17);
+      const glowGeo = createRibbonGeometry(17);
+      const coreMesh = new THREE.Mesh(coreGeo, this.thorCoreMat);
+      const glowMesh = new THREE.Mesh(glowGeo, this.thorGlowMat);
+      coreMesh.frustumCulled = false;
+      glowMesh.frustumCulled = false;
+      this.thorGroup.add(glowMesh, coreMesh);
+      this.thorBolts.push({ coreGeo, glowGeo, coreMesh, glowMesh, points: [], widthScale: 0.75 + Math.random() * 0.5 });
+    }
+    this.thorBranches = [];
+    for (let i = 0; i < 6; i++) {
+      const coreGeo = createRibbonGeometry(9);
+      const glowGeo = createRibbonGeometry(9);
+      const coreMesh = new THREE.Mesh(coreGeo, this.thorCoreMat);
+      const glowMesh = new THREE.Mesh(glowGeo, this.thorGlowMat);
+      coreMesh.frustumCulled = false;
+      glowMesh.frustumCulled = false;
+      this.thorGroup.add(glowMesh, coreMesh);
+      this.thorBranches.push({ coreGeo, glowGeo, coreMesh, glowMesh, points: [] });
+    }
+
+    this.thorSparkCount = 44;
+    this.thorSparkPos = new Float32Array(this.thorSparkCount * 3);
+    this.thorSparkVel = Array.from({ length: this.thorSparkCount }, () => new THREE.Vector3());
+    this.thorSparkLife = new Float32Array(this.thorSparkCount).map(() => Math.random());
+    this.thorSparkGeo = new THREE.BufferGeometry();
+    this.thorSparkGeo.setAttribute('position', new THREE.BufferAttribute(this.thorSparkPos, 3));
+    this.thorSparkMat = new THREE.PointsMaterial({
+      size: 0.01, map: this.sparkTex, color: new THREE.Color(0x52c8ff).multiplyScalar(2.1),
+      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const pts = new THREE.Points(this.thorSparkGeo, this.thorSparkMat);
+    pts.frustumCulled = false;
+    this.thorGroup.add(pts);
+  }
+
+  // ===== 2. MODAO QIANREN: Floating Voronoi Purple Shards + Dark Shadow Mist =====
+  _initModaoSystem() {
+    this.modaoGroup = new THREE.Group();
+    this.group.add(this.modaoGroup);
+
+    const shardGeo = createCrystalShardGeometry();
+    this.modaoShardMatA = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x9d4edd).multiplyScalar(1.26),
+      transparent: true, opacity: 0.88, blending: THREE.NormalBlending, depthWrite: true, side: THREE.DoubleSide
+    });
+    this.modaoShardMatB = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x6366f1).multiplyScalar(1.18),
+      transparent: true, opacity: 0.84, blending: THREE.NormalBlending, depthWrite: true, side: THREE.DoubleSide
+    });
+
+    this.modaoShards = [];
+    for (let i = 0; i < 56; i++) {
+      const mat = i % 3 === 0 ? this.modaoShardMatB : this.modaoShardMatA;
+      const mesh = new THREE.Mesh(shardGeo, mat);
+      mesh.frustumCulled = false;
+      this.modaoGroup.add(mesh);
+      this.modaoShards.push({
+        mesh,
+        along: Math.random(),           // 0..1 along blade length
+        orbitAngle: Math.random() * Math.PI * 2,
+        orbitSpeed: (0.65 + Math.random() * 1.15) * (i % 2 === 0 ? 1 : -1),
+        radialBase: 0.010 + Math.random() * 0.036,
+        scale: 0.008 + Math.random() * 0.015,
+        spinSpeed: new THREE.Vector3((Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2),
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // Swirling dark-violet shadow aura mist wisps rising around the fractured blade
+    this.modaoMistCount = 68;
+    this.modaoMistPos = new Float32Array(this.modaoMistCount * 3);
+    this.modaoMistMeta = Array.from({ length: this.modaoMistCount }, () => ({
+      along: Math.random(),
+      life: Math.random(),
+      driftY: 0.035 + Math.random() * 0.075,
+      driftZ: (Math.random() - 0.5) * 0.042,
+      swirl: Math.random() * Math.PI * 2
+    }));
+    this.modaoMistGeo = new THREE.BufferGeometry();
+    this.modaoMistGeo.setAttribute('position', new THREE.BufferAttribute(this.modaoMistPos, 3));
+    this.modaoMistMat = new THREE.PointsMaterial({
+      size: 0.088, map: this.mistTex, color: new THREE.Color(0x7c3aed).multiplyScalar(1.18),
+      transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const mistPts = new THREE.Points(this.modaoMistGeo, this.modaoMistMat);
+    mistPts.frustumCulled = false;
+    this.modaoGroup.add(mistPts);
+  }
+
+  // ===== 3. HURRICANE DRAGON: Volumetric DragonFlame Jet + Molten Ember Shower =====
+  _initDragonSystem() {
+    this.dragonGroup = new THREE.Group();
+    this.group.add(this.dragonGroup);
+
+    // Multi-layered intersecting flame plume cones/planes shooting out of the underbarrel DragonFlame Launcher
+    this.flameJetGroup = new THREE.Group();
+    this.dragonGroup.add(this.flameJetGroup);
+
+    this.flameOuterMat = new THREE.MeshBasicMaterial({
+      map: this.flameTex,
+      color: new THREE.Color(0xff5514).multiplyScalar(2.0),
+      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.flameCoreMat = new THREE.MeshBasicMaterial({
+      map: this.flameTex,
+      color: new THREE.Color(0xffe082).multiplyScalar(2.4),
+      transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    // Build 4 crossed volumetric flame sheets aligned along -X (muzzle direction)
+    this.flameSheets = [];
+    for (let i = 0; i < 4; i++) {
+      const geo = new THREE.PlaneGeometry(0.11, 0.34, 1, 8);
+      // Shift so base is at y=0 and flame shoots toward +Y, then rotate to shoot along -X
+      geo.translate(0, 0.17, 0);
+      const mat = i < 2 ? this.flameOuterMat : this.flameCoreMat;
+      const m = new THREE.Mesh(geo, mat);
+      m.rotation.z = Math.PI / 2; // +Y -> -X
+      m.rotation.x = (i * Math.PI) / 4;
+      if (i >= 2) m.scale.set(0.55, 0.68, 0.55);
+      m.frustumCulled = false;
+      this.flameJetGroup.add(m);
+      this.flameSheets.push({ mesh: m, baseScale: m.scale.clone(), phase: i * 1.4 });
+    }
+
+    // Subtle heat ring around the rotary drum
+    this.dragonRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff6b1a).multiplyScalar(1.38),
+      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.dragonHeatRing = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.0725, 48), this.dragonRingMat);
+    this.dragonHeatRing.frustumCulled = false;
+    this.dragonGroup.add(this.dragonHeatRing);
+
+    // 72 rushing molten embers spraying forward & upward from flame nozzle and quad barrels
+    this.emberCount = 72;
+    this.emberPos = new Float32Array(this.emberCount * 3);
+    this.emberVel = Array.from({ length: this.emberCount }, () => new THREE.Vector3());
+    this.emberLife = new Float32Array(this.emberCount).map(() => Math.random());
+    this.emberGeo = new THREE.BufferGeometry();
+    this.emberGeo.setAttribute('position', new THREE.BufferAttribute(this.emberPos, 3));
+    this.emberMat = new THREE.PointsMaterial({
+      size: 0.015, map: this.sparkTex, color: new THREE.Color(0xff8c24).multiplyScalar(2.3),
+      transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const embers = new THREE.Points(this.emberGeo, this.emberMat);
+    embers.frustumCulled = false;
+    this.dragonGroup.add(embers);
+  }
+
+  // ===== 4. LUCIA (明煌耀日): Counter-Rotating Solar Corona Rings + Floating Radiant Feathers =====
+  _initLuciaSystem() {
+    this.luciaGroup = new THREE.Group();
+    this.group.add(this.luciaGroup);
+
+    this.solarRingOuterMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xf59e0b).multiplyScalar(1.28),
+      transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.solarRingInnerMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfde68a).multiplyScalar(1.32),
+      transparent: true, opacity: 0.44, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    // Dual counter-rotating 3D halo assembly anchored on the SolarCore / Drum
+    this.solarHaloGroup = new THREE.Group();
+    this.luciaGroup.add(this.solarHaloGroup);
+
+    this.haloRing1 = new THREE.Mesh(new THREE.RingGeometry(0.118, 0.1215, 72), this.solarRingOuterMat);
+    this.haloRing2 = new THREE.Mesh(new THREE.RingGeometry(0.086, 0.0888, 56, 1, 0, Math.PI * 1.45), this.solarRingInnerMat);
+    this.haloRing3 = new THREE.Mesh(new THREE.RingGeometry(0.142, 0.1446, 72, 1, 0, Math.PI * 0.85), this.solarRingOuterMat);
+    // Add 12 delicate sun-ray ticks around haloRing1
+    const tickGeo = new THREE.PlaneGeometry(0.0022, 0.015);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const tick = new THREE.Mesh(tickGeo, this.solarRingInnerMat);
+      tick.position.set(Math.cos(a) * 0.128, Math.sin(a) * 0.128, 0);
+      tick.rotation.z = a - Math.PI / 2;
+      this.haloRing1.add(tick);
+    }
+    this.solarHaloGroup.add(this.haloRing1, this.haloRing2, this.haloRing3);
+
+    // 38 graceful floating radiant golden-white angelic feathers
+    const featherGeo = createFeatherGeometry();
+    this.featherMatGold = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfbbf24).multiplyScalar(1.38),
+      transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.featherMatIvory = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xfff4d6).multiplyScalar(1.28),
+      transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    this.feathers = [];
+    for (let i = 0; i < 38; i++) {
+      const mesh = new THREE.Mesh(featherGeo, i % 2 === 0 ? this.featherMatGold : this.featherMatIvory);
+      mesh.frustumCulled = false;
+      this.luciaGroup.add(mesh);
+      this.feathers.push({
+        mesh,
+        life: Math.random(),
+        startOffset: new THREE.Vector3((Math.random() - 0.5) * 0.75, (Math.random() - 0.3) * 0.22, (Math.random() - 0.5) * 0.28),
+        riseSpeed: 0.045 + Math.random() * 0.055,
+        swayFreq: 1.4 + Math.random() * 1.6,
+        swayAmp: 0.015 + Math.random() * 0.025,
+        scale: 0.016 + Math.random() * 0.018,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // Golden solar stardust motes
+    this.luciaDustCount = 45;
+    this.luciaDustPos = new Float32Array(this.luciaDustCount * 3);
+    this.luciaDustMeta = Array.from({ length: this.luciaDustCount }, () => ({
+      life: Math.random(),
+      ox: (Math.random() - 0.5) * 0.8,
+      oy: (Math.random() - 0.4) * 0.26,
+      oz: (Math.random() - 0.5) * 0.28
+    }));
+    this.luciaDustGeo = new THREE.BufferGeometry();
+    this.luciaDustGeo.setAttribute('position', new THREE.BufferAttribute(this.luciaDustPos, 3));
+    this.luciaDustMat = new THREE.PointsMaterial({
+      size: 0.011, map: this.sparkTex, color: new THREE.Color(0xfef08a).multiplyScalar(2.1),
+      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const dust = new THREE.Points(this.luciaDustGeo, this.luciaDustMat);
+    dust.frustumCulled = false;
+    this.luciaGroup.add(dust);
+  }
+
+  // ===== 5. TACTICAL OPTIC / GENERIC: Laser Sight Beam + Holographic Scan Frame =====
+  _initOpticSystem() {
+    this.opticGroup = new THREE.Group();
+    this.group.add(this.opticGroup);
+
+    // Razor-thin precision laser sight beam projecting out of lens along +X
+    const beamGeo = new THREE.CylinderGeometry(0.00018, 0.00042, 0.105, 10, 1, true);
+    beamGeo.rotateZ(-Math.PI / 2);
+    beamGeo.translate(0.0525, 0, 0);
+    this.opticBeamMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x22d3ee).multiplyScalar(1.25),
+      transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.opticBeam = new THREE.Mesh(beamGeo, this.opticBeamMat);
+    this.opticGroup.add(this.opticBeam);
+
+    // Crisp razor-thin red tactical laser core
+    const redGeo = new THREE.CylinderGeometry(0.00010, 0.00010, 0.105, 8, 1, true);
+    redGeo.rotateZ(-Math.PI / 2);
+    redGeo.translate(0.0525, 0, 0);
+    this.opticRedMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xff3b30).multiplyScalar(1.85),
+      transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    this.opticRedCore = new THREE.Mesh(redGeo, this.opticRedMat);
+    this.opticGroup.add(this.opticRedCore);
+
+    // Glowing holographic target dot traveling on the scan plane
+    this.opticTargetDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0011, 10, 10),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff453a).multiplyScalar(1.9),
+        transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false
+      })
+    );
+    this.opticGroup.add(this.opticTargetDot);
+
+    // Sweeping holographic scan frame ahead of the optic window
+    const framePts = [
+      new THREE.Vector3(0, -0.009, -0.011),
+      new THREE.Vector3(0,  0.009, -0.011),
+      new THREE.Vector3(0,  0.009,  0.011),
+      new THREE.Vector3(0, -0.009,  0.011),
+      new THREE.Vector3(0, -0.009, -0.011)
+    ];
+    const frameGeo = new THREE.BufferGeometry().setFromPoints(framePts);
+    this.opticScanMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(0x38bdf8).multiplyScalar(1.55),
+      transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending
+    });
+    this.opticScanFrame = new THREE.Line(frameGeo, this.opticScanMat);
+    this.opticGroup.add(this.opticScanFrame);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Controls & Binding
+  // ---------------------------------------------------------------------------
   applyPreset(key) {
     this.presetKey = FX_PRESETS[key] ? key : 'thor';
-    const p = FX_PRESETS[this.presetKey];
-    this.coreMat.color.copy(p.coreColor).multiplyScalar(0.68 + this.intensity * 0.36);
-    this.glowMat.color.copy(p.glowColor).multiplyScalar(0.65 + this.intensity * 0.38);
-    this.sparkMat.color.copy(p.sparkColor);
-    this.glowMat.opacity = THREE.MathUtils.clamp(0.24 * this.intensity + 0.08, 0.08, 0.52);
-    this.coreMat.opacity = THREE.MathUtils.clamp(0.74 * this.intensity + 0.16, 0.2, 0.96);
+    this.thorGroup.visible   = (this.presetKey === 'thor');
+    this.modaoGroup.visible  = (this.presetKey === 'modao');
+    this.dragonGroup.visible = (this.presetKey === 'dragon');
+    this.luciaGroup.visible  = (this.presetKey === 'lucia');
+    this.opticGroup.visible  = (this.presetKey === 'optic');
+    this._applyIntensity();
+  }
+
+  _applyIntensity() {
+    const k = this.intensity;
+    this.thorGlowMat.opacity = THREE.MathUtils.clamp(0.24 * k + 0.08, 0.08, 0.55);
+    this.thorCoreMat.opacity = THREE.MathUtils.clamp(0.74 * k + 0.16, 0.2, 0.96);
+    this.modaoShardMatA.opacity = THREE.MathUtils.clamp(0.68 * k + 0.22, 0.25, 0.96);
+    this.modaoMistMat.opacity = THREE.MathUtils.clamp(0.26 * k + 0.10, 0.08, 0.52);
+    this.flameOuterMat.opacity = THREE.MathUtils.clamp(0.58 * k + 0.18, 0.15, 0.95);
+    this.flameCoreMat.opacity = THREE.MathUtils.clamp(0.68 * k + 0.20, 0.2, 0.98);
+    this.solarRingOuterMat.opacity = THREE.MathUtils.clamp(0.38 * k + 0.14, 0.12, 0.68);
+    this.solarRingInnerMat.opacity = THREE.MathUtils.clamp(0.32 * k + 0.12, 0.10, 0.60);
+    this.featherMatGold.opacity = THREE.MathUtils.clamp(0.62 * k + 0.20, 0.2, 0.94);
+    this.opticBeamMat.opacity = THREE.MathUtils.clamp(0.20 * k + 0.08, 0.06, 0.42);
   }
 
   setIntensity(val) {
     this.intensity = val;
-    this.applyPreset(this.presetKey);
+    this._applyIntensity();
+  }
+
+  setAnimBoost(val) {
+    this.animBoost = THREE.MathUtils.clamp(val || 0, 0, 1);
   }
 
   setEnabled(flag) {
     this.enabled = Boolean(flag);
     this.group.visible = this.enabled;
-    if (this.enabled) {
-      this._accum = 999;
-    }
+    if (this.enabled) this._accum = 999;
   }
 
   bindModel(parts, modelCenter, modelRadius, autoPresetKey) {
     this.parts = parts || [];
     this.modelCenter.copy(modelCenter);
     this.modelRadius = Math.max(0.02, modelRadius);
-    this.sparkMat.size = Math.max(0.0022, this.modelRadius * 0.018);
+    this.thorSparkMat.size = Math.max(0.0025, this.modelRadius * 0.018);
+    this.modaoMistMat.size = Math.max(0.018, this.modelRadius * 0.105);
+    this.emberMat.size = Math.max(0.004, this.modelRadius * 0.024);
+    this.luciaDustMat.size = Math.max(0.003, this.modelRadius * 0.018);
     if (autoPresetKey && FX_PRESETS[autoPresetKey]) {
       this.applyPreset(autoPresetKey);
     }
-    this._resetSparks();
     this._accum = 999;
   }
 
-  _findPartPoint(substrList, offsetFrac = [0, 0, 0]) {
+  _findPartBox(substrList) {
     const lowerSubs = substrList.map((s) => s.toLowerCase());
     for (const part of this.parts) {
       if (!part.visible) continue;
       const n = (part.name || '').toLowerCase();
       if (lowerSubs.some((s) => n.includes(s))) {
         const box = new THREE.Box3().setFromObject(part.obj);
-        if (box.isEmpty()) continue;
-        const c = new THREE.Vector3();
-        const sz = new THREE.Vector3();
-        box.getCenter(c);
-        box.getSize(sz);
-        c.x += sz.x * offsetFrac[0];
-        c.y += sz.y * offsetFrac[1];
-        c.z += sz.z * offsetFrac[2];
-        return c;
+        if (!box.isEmpty()) return box;
       }
     }
     return null;
   }
 
-  _buildAnchorPairs() {
-    const pairs = [];
-    const r = this.modelRadius;
+  _findPartPoint(substrList, offsetFrac = [0, 0, 0]) {
+    const box = this._findPartBox(substrList);
+    if (!box) return null;
+    const c = new THREE.Vector3();
+    const sz = new THREE.Vector3();
+    box.getCenter(c);
+    box.getSize(sz);
+    c.x += sz.x * offsetFrac[0];
+    c.y += sz.y * offsetFrac[1];
+    c.z += sz.z * offsetFrac[2];
+    return c;
+  }
 
-    // 1. M4A1-Thor anchors
-    const reactorL = this._findPartPoint(['reactor_ring', 'reactor_lens'], [0, 0.05, 0.48]);
-    const beastRear = this._findPartPoint(['beast_head_armor'], [0.35, 0.12, 0.42]);
-    if (reactorL && beastRear) {
+  // ---------------------------------------------------------------------------
+  // Per-Frame Update Dispatch
+  // ---------------------------------------------------------------------------
+  update(dt, camera) {
+    if (!this.enabled || !this.parts.length) return;
+    this._time += dt;
+
+    if (this.presetKey === 'thor') this._updateThor(dt, camera);
+    else if (this.presetKey === 'modao') this._updateModao(dt);
+    else if (this.presetKey === 'dragon') this._updateDragon(dt);
+    else if (this.presetKey === 'lucia') this._updateLucia(dt);
+    else if (this.presetKey === 'optic') this._updateOptic(dt);
+  }
+
+  _updateThor(dt, camera) {
+    const refresh = this._reducedMotion ? 0.55 : 0.056;
+    this._accum += dt;
+    if (this._accum >= refresh) {
+      this._accum = 0;
+      const pairs = [];
+      const reactorL = this._findPartPoint(['reactor_ring', 'reactor_lens'], [0, 0.05, 0.48]);
+      const beastRear = this._findPartPoint(['beast_head_armor'], [0.35, 0.12, 0.42]);
       const upperStrip = this._findPartPoint(['upper_light_strips', 'carry_handle'], [0, -0.1, 0.35]);
       const beastFront = this._findPartPoint(['beast_head_armor'], [-0.42, 0.08, 0.36]);
       const beastRight = this._findPartPoint(['beast_head_armor'], [-0.15, 0.15, -0.45]);
@@ -349,170 +642,44 @@ export class WeaponEnergyFX {
       const stockTail = this._findPartPoint(['buttstock'], [0.32, 0.15, -0.25]);
       const recRight = this._findPartPoint(['receiver_right'], [0.05, 0.15, -0.46]);
 
-      pairs.push([reactorL, beastRear, new THREE.Vector3(0, 0.3, 1)]);
-      if (eyes || beastFront) pairs.push([beastRear, eyes || beastFront, new THREE.Vector3(0, 0.6, 0.8)]);
+      if (reactorL && beastRear) pairs.push([reactorL, beastRear, new THREE.Vector3(0, 0.3, 1)]);
+      if (beastRear && (eyes || beastFront)) pairs.push([beastRear, eyes || beastFront, new THREE.Vector3(0, 0.6, 0.8)]);
       if ((eyes || beastFront) && (snout || supp)) pairs.push([eyes || beastFront, snout || supp, new THREE.Vector3(0, 0.8, 0.5)]);
-      if (stock) pairs.push([reactorL, stock, new THREE.Vector3(0, 0.4, 0.9)]);
+      if (reactorL && stock) pairs.push([reactorL, stock, new THREE.Vector3(0, 0.4, 0.9)]);
       if (upperStrip && beastRight) pairs.push([upperStrip, beastRight, new THREE.Vector3(0, 0.7, -0.7)]);
       if (recRight && stockTail) pairs.push([recRight, stockTail, new THREE.Vector3(0, 0.5, -0.9)]);
-      return pairs;
-    }
 
-    // 2. Modao Qianren anchors
-    const shardMid = this._findPartPoint(['thousand_shards'], [0.0, 0.18, -0.25]);
-    if (shardMid) {
-      const spine = this._findPartPoint(['demon_root'], [0, 0.1, 0.2]);
-      const shardA = this._findPartPoint(['thousand_shards'], [0.38, 0.12, 0.3]);
-      const shardTip = this._findPartPoint(['thousand_shards'], [-0.46, 0.08, 0.15]);
-      const tsuba = this._findPartPoint(['guard_tsuba'], [0, 0.2, 0.2]);
-      const pommel = this._findPartPoint(['pommel_eye', 'pommel_cap'], [0, 0.2, 0.2]);
-
-      if (tsuba && spine) pairs.push([tsuba, spine, new THREE.Vector3(0, 0.8, 0.5)]);
-      if (spine) pairs.push([spine, shardMid, new THREE.Vector3(0, 0.6, 0.7)]);
-      if (shardA && shardTip) pairs.push([shardA, shardTip, new THREE.Vector3(0, 0.7, -0.7)]);
-      if (shardTip) pairs.push([shardMid, shardTip, new THREE.Vector3(0, -0.5, 0.8)]);
-      if (pommel && tsuba) pairs.push([pommel, tsuba, new THREE.Vector3(0, 0.9, 0.3)]);
-      return pairs;
-    }
-
-    // 3. Lucia (NZ Future Hurricane Dragon Lucia) anchors
-    const luciaCore = this._findPartPoint(['solarcore_holo', 'receiver_ivory'], [0, 0.15, 0.40]);
-    if (luciaCore) {
-      const crystal = this._findPartPoint(['solar_crystals', 'stock_ivory'], [0.1, 0.22, 0.35]);
-      const drumL = this._findPartPoint(['solarcore_shellglow', 'drum_gold'], [0, 0.05, 0.50]);
-      const drumR = this._findPartPoint(['solarcore_shellglow', 'drum_gold'], [0, 0.05, -0.50]);
-      const bladeRear = this._findPartPoint(['plasmablade'], [0.38, 0.05, 0.25]);
-      const bladeTip = this._findPartPoint(['plasmablade'], [-0.45, -0.05, 0.15]);
-      const barrelTop = this._findPartPoint(['double_barrels_gold'], [-0.36, 0.28, 0.15]);
-      const barrelRight = this._findPartPoint(['double_barrels_gold'], [-0.20, 0.18, -0.40]);
-
-      if (crystal) pairs.push([crystal, luciaCore, new THREE.Vector3(0, 0.7, 0.6)]);
-      if (drumL) pairs.push([luciaCore, drumL, new THREE.Vector3(0, 0.2, 1.0)]);
-      if (drumL && bladeRear) pairs.push([drumL, bladeRear, new THREE.Vector3(0, -0.2, 0.9)]);
-      if (bladeRear && bladeTip) pairs.push([bladeRear, bladeTip, new THREE.Vector3(0, -0.4, 0.8)]);
-      if (barrelTop) pairs.push([luciaCore, barrelTop, new THREE.Vector3(0, 0.85, 0.4)]);
-      if (drumR && barrelRight) pairs.push([drumR, barrelRight, new THREE.Vector3(0, 0.4, -0.9)]);
-      return pairs;
-    }
-
-    // 4. Hurricane Dragon (Classic 4-barrel flame shotgun) anchors
-    const dragonDrum = this._findPartPoint(['rotarydrum_cage', 'rotarydrum_8shells'], [0, 0.10, 0.48]);
-    if (dragonDrum) {
-      const dragonDrumR = this._findPartPoint(['rotarydrum_cage', 'rotarydrum_8shells'], [0, 0.10, -0.48]);
-      const stock = this._findPartPoint(['08_buttstock', 'buttstock'], [-0.15, 0.22, 0.35]);
-      const recTop = this._findPartPoint(['upperreceiver_armor'], [0.05, 0.28, 0.40]);
-      const launcherRear = this._findPartPoint(['dragonflame_launcher'], [0.35, -0.05, 0.38]);
-      const launcherTip = this._findPartPoint(['dragonflame_launcher'], [-0.46, -0.05, 0.20]);
-      const upperBarrel = this._findPartPoint(['quadbarrels_upper'], [-0.44, 0.22, 0.22]);
-      const lowerBarrel = this._findPartPoint(['quadbarrels_lower'], [-0.42, 0.05, -0.35]);
-
-      if (stock && recTop) pairs.push([stock, recTop, new THREE.Vector3(0, 0.7, 0.6)]);
-      if (recTop) pairs.push([recTop, dragonDrum, new THREE.Vector3(0, 0.35, 0.95)]);
-      if (launcherRear) pairs.push([dragonDrum, launcherRear, new THREE.Vector3(0, -0.3, 0.95)]);
-      if (launcherRear && launcherTip) pairs.push([launcherRear, launcherTip, new THREE.Vector3(0, -0.4, 0.85)]);
-      if (recTop && upperBarrel) pairs.push([recTop, upperBarrel, new THREE.Vector3(0, 0.85, 0.45)]);
-      if (dragonDrumR && lowerBarrel) pairs.push([dragonDrumR, lowerBarrel, new THREE.Vector3(0, 0.25, -0.95)]);
-      return pairs;
-    }
-
-    // 5. Tactical Holographic Optic Sight anchors
-    const reticle = this._findPartPoint(['reticle_cyan', 'optical_lens'], [0.1, 0, 0]);
-    if (reticle) {
-      const cap = this._findPartPoint(['battery_cap'], [0.25, 0.2, 0]);
-      const turretU = this._findPartPoint(['turret_upper', 'turret_red_ring_upper'], [0, 0.1, 0.35]);
-      const turretL = this._findPartPoint(['turret_lower', 'turret_red_ring_lower'], [0, 0, 0.35]);
-      const lever = this._findPartPoint(['qd_lever'], [0.1, 0.25, 0.3]);
-      const hoodTop = this._findPartPoint(['hood_body'], [0.15, 0.46, 0]);
-
-      if (cap) pairs.push([cap, reticle, new THREE.Vector3(0.4, 0.3, 0.6)]);
-      if (turretU) pairs.push([reticle, turretU, new THREE.Vector3(0.2, 0.6, -0.8)]);
-      if (turretL && cap) pairs.push([turretL, cap, new THREE.Vector3(0.5, -0.2, -0.6)]);
-      if (lever && hoodTop) pairs.push([lever, hoodTop, new THREE.Vector3(0, 0.6, 0.8)]);
-      return pairs;
-    }
-
-    // 6. Generic fallback for any dropped/new 3D model
-    const c = this.modelCenter;
-    const a = c.clone().add(new THREE.Vector3(-r * 0.58, r * 0.14, r * 0.24));
-    const b = c.clone().add(new THREE.Vector3(0, r * 0.26, r * 0.30));
-    const d = c.clone().add(new THREE.Vector3(r * 0.58, r * 0.12, -r * 0.20));
-    const e = c.clone().add(new THREE.Vector3(-r * 0.42, -0.06 * r, -r * 0.26));
-    pairs.push([a, b, new THREE.Vector3(0, 0.6, 0.8)]);
-    pairs.push([b, d, new THREE.Vector3(0, 0.7, -0.6)]);
-    pairs.push([e, d, new THREE.Vector3(0, 0.4, -0.8)]);
-    return pairs;
-  }
-
-  _resetSparks() {
-    const c = this.modelCenter;
-    const r = this.modelRadius;
-    for (let i = 0; i < this.sparkCount; i++) {
-      this._respawnSpark(i, c, r);
-      this.sparkLife[i] = Math.random();
-    }
-    this.sparkGeo.attributes.position.needsUpdate = true;
-  }
-
-  _respawnSpark(i, center, radius) {
-    const p = FX_PRESETS[this.presetKey] || FX_PRESETS.thor;
-    let origin = center;
-    const activeCount = Math.min(4, this.mainBolts.length);
-    if (this.mainBolts[0].points.length > 2) {
-      const b = this.mainBolts[Math.floor(Math.random() * activeCount)];
-      if (b && b.points.length > 0) {
-        origin = b.points[Math.floor(Math.random() * b.points.length)];
+      if (pairs.length < 2) {
+        const c = this.modelCenter, r = this.modelRadius;
+        pairs.push(
+          [c.clone().add(new THREE.Vector3(-r * 0.55, r * 0.1, r * 0.2)), c.clone().add(new THREE.Vector3(0, r * 0.22, r * 0.25)), new THREE.Vector3(0, 0.6, 0.8)],
+          [c.clone().add(new THREE.Vector3(0, r * 0.22, r * 0.25)), c.clone().add(new THREE.Vector3(r * 0.55, r * 0.1, -r * 0.18)), new THREE.Vector3(0, 0.7, -0.6)]
+        );
       }
-    }
-    const spread = radius * 0.08;
-    this.sparkPositions[i * 3 + 0] = origin.x + (Math.random() - 0.5) * spread;
-    this.sparkPositions[i * 3 + 1] = origin.y + (Math.random() - 0.5) * spread;
-    this.sparkPositions[i * 3 + 2] = origin.z + (Math.random() - 0.5) * spread;
-    this.sparkVel[i].set(
-      (Math.random() - 0.5) * radius * 0.22,
-      radius * (p.sparkRise * 0.7 + Math.random() * p.sparkRise),
-      (Math.random() - 0.5) * radius * 0.22
-    );
-    this.sparkLife[i] = 0.0;
-  }
 
-  update(dt, camera) {
-    if (!this.enabled || !this.parts.length) return;
-
-    this._time += dt;
-    const preset = FX_PRESETS[this.presetKey] || FX_PRESETS.thor;
-    const refreshInterval = this._reducedMotion ? 0.55 : 0.058;
-    this._accum += dt;
-
-    if (this._accum >= refreshInterval) {
-      this._accum = 0;
-      const pairs = this._buildAnchorPairs();
-
-      for (let i = 0; i < this.mainBolts.length; i++) {
-        const bolt = this.mainBolts[i];
-        if (i < pairs.length && i < preset.boltsPerFrame) {
+      const j = this.modelRadius * 0.025;
+      for (let i = 0; i < this.thorBolts.length; i++) {
+        const b = this.thorBolts[i];
+        if (i < pairs.length) {
           const [pA, pB, arch] = pairs[i];
-          const j = this.modelRadius * 0.026;
           const s = pA.clone().add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
           const e = pB.clone().add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
-          bolt.points = buildLightningPath(s, e, this.numSegs, preset.jitter * (0.75 + 0.45 * this.intensity), arch);
-          bolt.coreMesh.visible = true;
-          bolt.glowMesh.visible = true;
+          b.points = buildLightningPath(s, e, 16, 0.052 * (0.75 + 0.45 * this.intensity), arch);
+          b.coreMesh.visible = true;
+          b.glowMesh.visible = true;
         } else {
-          bolt.coreMesh.visible = false;
-          bolt.glowMesh.visible = false;
+          b.coreMesh.visible = false;
+          b.glowMesh.visible = false;
         }
       }
-
-      for (let i = 0; i < this.branchBolts.length; i++) {
-        const br = this.branchBolts[i];
-        const parent = this.mainBolts[i % Math.max(1, Math.min(pairs.length, preset.boltsPerFrame))];
+      for (let i = 0; i < this.thorBranches.length; i++) {
+        const br = this.thorBranches[i];
+        const parent = this.thorBolts[i % Math.max(1, pairs.length)];
         if (parent && parent.coreMesh.visible && parent.points.length > 6 && Math.random() < 0.72) {
-          const idx = 3 + Math.floor(Math.random() * (parent.points.length - 6));
-          const start = parent.points[idx].clone();
-          const len = this.modelRadius * (0.075 + Math.random() * 0.13);
+          const start = parent.points[3 + Math.floor(Math.random() * (parent.points.length - 6))].clone();
+          const len = this.modelRadius * (0.075 + Math.random() * 0.12);
           const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.25) * 0.9, Math.random() - 0.5).normalize();
-          const end = start.clone().addScaledVector(dir, len);
-          br.points = buildLightningPath(start, end, 8, preset.jitter * 1.15, null);
+          br.points = buildLightningPath(start, start.clone().addScaledVector(dir, len), 8, 0.06, null);
           br.coreMesh.visible = true;
           br.glowMesh.visible = true;
         } else {
@@ -522,33 +689,214 @@ export class WeaponEnergyFX {
       }
     }
 
-    const camPos = camera.position;
-    const baseW = Math.max(0.00035, this.modelRadius * 0.0017 * (preset.widthMul || 1.0)) * (0.72 + 0.38 * this.intensity);
-
-    for (const bolt of this.mainBolts) {
-      if (!bolt.coreMesh.visible || bolt.points.length < 2) continue;
-      updateRibbonGeometry(bolt.coreGeo, bolt.points, camPos, baseW * bolt.widthScale);
-      updateRibbonGeometry(bolt.glowGeo, bolt.points, camPos, baseW * 2.4 * bolt.widthScale);
+    const baseW = Math.max(0.00035, this.modelRadius * 0.0017) * (0.72 + 0.38 * this.intensity + 0.35 * this.animBoost);
+    for (const b of this.thorBolts) {
+      if (!b.coreMesh.visible || b.points.length < 2) continue;
+      updateRibbonGeometry(b.coreGeo, b.points, camera.position, baseW * b.widthScale);
+      updateRibbonGeometry(b.glowGeo, b.points, camera.position, baseW * 2.4 * b.widthScale);
     }
-    for (const br of this.branchBolts) {
+    for (const br of this.thorBranches) {
       if (!br.coreMesh.visible || br.points.length < 2) continue;
-      updateRibbonGeometry(br.coreGeo, br.points, camPos, baseW * 0.58);
-      updateRibbonGeometry(br.glowGeo, br.points, camPos, baseW * 1.9);
+      updateRibbonGeometry(br.coreGeo, br.points, camera.position, baseW * 0.58);
+      updateRibbonGeometry(br.glowGeo, br.points, camera.position, baseW * 1.9);
     }
 
     if (!this._reducedMotion) {
-      const posArr = this.sparkGeo.attributes.position.array;
-      for (let i = 0; i < this.sparkCount; i++) {
-        this.sparkLife[i] += dt * (0.65 + (i % 5) * 0.16);
-        if (this.sparkLife[i] >= 1.0) {
-          this._respawnSpark(i, this.modelCenter, this.modelRadius);
+      const arr = this.thorSparkGeo.attributes.position.array;
+      for (let i = 0; i < this.thorSparkCount; i++) {
+        this.thorSparkLife[i] += dt * (0.7 + (i % 5) * 0.16);
+        if (this.thorSparkLife[i] >= 1.0) {
+          this.thorSparkLife[i] = 0;
+          const b = this.thorBolts[i % 4];
+          const o = (b && b.points.length > 0) ? b.points[Math.floor(Math.random() * b.points.length)] : this.modelCenter;
+          arr[i * 3 + 0] = o.x + (Math.random() - 0.5) * this.modelRadius * 0.08;
+          arr[i * 3 + 1] = o.y + (Math.random() - 0.5) * this.modelRadius * 0.08;
+          arr[i * 3 + 2] = o.z + (Math.random() - 0.5) * this.modelRadius * 0.08;
+          this.thorSparkVel[i].set((Math.random() - 0.5) * 0.14, 0.08 + Math.random() * 0.16, (Math.random() - 0.5) * 0.14);
         } else {
-          posArr[i * 3 + 0] += this.sparkVel[i].x * dt;
-          posArr[i * 3 + 1] += this.sparkVel[i].y * dt;
-          posArr[i * 3 + 2] += this.sparkVel[i].z * dt;
+          arr[i * 3 + 0] += this.thorSparkVel[i].x * dt;
+          arr[i * 3 + 1] += this.thorSparkVel[i].y * dt;
+          arr[i * 3 + 2] += this.thorSparkVel[i].z * dt;
         }
       }
-      this.sparkGeo.attributes.position.needsUpdate = true;
+      this.thorSparkGeo.attributes.position.needsUpdate = true;
     }
+  }
+
+  _updateModao(dt) {
+    // Anchor shards & shadow mist right around Modao_Thousand_Shards (or full model center)
+    const bladeBox = this._findPartBox(['thousand_shards']) || new THREE.Box3().setFromCenterAndSize(
+      this.modelCenter,
+      new THREE.Vector3(this.modelRadius * 1.3, this.modelRadius * 0.12, this.modelRadius * 0.06)
+    );
+    const bladeCenter = new THREE.Vector3();
+    const bladeSize = new THREE.Vector3();
+    bladeBox.getCenter(bladeCenter);
+    bladeBox.getSize(bladeSize);
+
+    const lenX = Math.max(0.15, bladeSize.x);
+    const expand = 1.0 + this.animBoost * 1.45; // Timeline shatter peak expands orbiting blade shards without blowing out silhouette
+    const t = this._reducedMotion ? 0 : this._time;
+
+    for (const s of this.modaoShards) {
+      const ang = s.orbitAngle + t * s.orbitSpeed;
+      const rad = s.radialBase * (0.8 + 0.35 * this.intensity) * expand * (0.85 + 0.25 * Math.sin(t * 2.2 + s.phase));
+      const x = bladeBox.min.x + s.along * lenX + Math.sin(t * 1.4 + s.phase) * 0.014 * expand;
+      const y = bladeCenter.y + Math.sin(ang) * rad * 1.15;
+      const z = bladeCenter.z + Math.cos(ang) * rad * 1.45;
+      s.mesh.position.set(x, y, z);
+      const sc = s.scale * (0.75 + 0.35 * this.intensity) * (1.0 + this.animBoost * 0.35);
+      s.mesh.scale.setScalar(sc);
+      s.mesh.rotation.set(t * s.spinSpeed.x + s.phase, t * s.spinSpeed.y, t * s.spinSpeed.z);
+    }
+
+    const arr = this.modaoMistGeo.attributes.position.array;
+    for (let i = 0; i < this.modaoMistCount; i++) {
+      const m = this.modaoMistMeta[i];
+      if (!this._reducedMotion) m.life += dt * 0.42;
+      if (m.life >= 1.0) m.life -= 1.0;
+      const x = bladeBox.min.x + m.along * lenX + Math.sin(t * 1.2 + m.swirl) * 0.025;
+      const y = bladeCenter.y + (m.life - 0.2) * m.driftY * (1.0 + this.animBoost * 0.9);
+      const z = bladeCenter.z + Math.cos(t * 1.6 + m.swirl) * (0.02 + Math.abs(m.driftZ)) * expand;
+      arr[i * 3 + 0] = x;
+      arr[i * 3 + 1] = y;
+      arr[i * 3 + 2] = z;
+    }
+    this.modaoMistGeo.attributes.position.needsUpdate = true;
+  }
+
+  _updateDragon(dt) {
+    // Anchor flame jet directly to underbarrel DragonFlame Launcher front nozzle!
+    const launcherBox = this._findPartBox(['dragonflame_launcher']);
+    const drumBox = this._findPartBox(['rotarydrum_cage', 'rotarydrum_8shells']);
+    const nozzle = new THREE.Vector3();
+    if (launcherBox) {
+      launcherBox.getCenter(nozzle);
+      nozzle.x = launcherBox.min.x + 0.008; // Front muzzle of DragonFlame launcher (-X)
+    } else {
+      nozzle.copy(this.modelCenter).add(new THREE.Vector3(-this.modelRadius * 0.72, -this.modelRadius * 0.1, 0));
+    }
+    this.flameJetGroup.position.copy(nozzle);
+
+    const t = this._reducedMotion ? 0 : this._time;
+    const surge = 0.85 + 0.30 * this.intensity + this.animBoost * 0.95;
+    for (const f of this.flameSheets) {
+      const flickerL = 0.88 + 0.22 * Math.sin(t * 28.0 + f.phase) + 0.10 * Math.cos(t * 43.0 + f.phase * 2.1);
+      const flickerW = 0.90 + 0.18 * Math.cos(t * 24.0 + f.phase);
+      f.mesh.scale.set(
+        f.baseScale.x * flickerW * (0.85 + 0.25 * this.intensity),
+        f.baseScale.y * flickerL * surge,
+        f.baseScale.z * flickerW
+      );
+    }
+
+    if (drumBox) {
+      const dc = new THREE.Vector3();
+      drumBox.getCenter(dc);
+      this.dragonHeatRing.position.set(dc.x, dc.y, dc.z + (drumBox.max.z - dc.z) * 0.92);
+      this.dragonHeatRing.rotation.z = t * 1.2;
+      this.dragonHeatRing.visible = true;
+    } else {
+      this.dragonHeatRing.visible = false;
+    }
+
+    // Rushing molten ember sparks shooting out from nozzle + rising along quad barrels
+    const arr = this.emberGeo.attributes.position.array;
+    for (let i = 0; i < this.emberCount; i++) {
+      if (!this._reducedMotion) this.emberLife[i] += dt * (0.75 + (i % 6) * 0.18);
+      if (this.emberLife[i] >= 1.0) {
+        this.emberLife[i] = 0;
+        const fromNozzle = i < this.emberCount * 0.72;
+        if (fromNozzle) {
+          arr[i * 3 + 0] = nozzle.x - Math.random() * 0.05;
+          arr[i * 3 + 1] = nozzle.y + (Math.random() - 0.5) * 0.035;
+          arr[i * 3 + 2] = nozzle.z + (Math.random() - 0.5) * 0.035;
+          this.emberVel[i].set(
+            -(0.32 + Math.random() * 0.45) * surge,
+            0.06 + (Math.random() - 0.2) * 0.18,
+            (Math.random() - 0.5) * 0.16
+          );
+        } else {
+          const ox = this.modelCenter.x + (Math.random() - 0.65) * this.modelRadius * 0.9;
+          arr[i * 3 + 0] = ox;
+          arr[i * 3 + 1] = this.modelCenter.y + (Math.random() - 0.4) * 0.12;
+          arr[i * 3 + 2] = this.modelCenter.z + (Math.random() - 0.5) * 0.14;
+          this.emberVel[i].set(-0.08, 0.12 + Math.random() * 0.16, (Math.random() - 0.5) * 0.08);
+        }
+      } else if (!this._reducedMotion) {
+        arr[i * 3 + 0] += this.emberVel[i].x * dt;
+        arr[i * 3 + 1] += this.emberVel[i].y * dt;
+        arr[i * 3 + 2] += this.emberVel[i].z * dt;
+        this.emberVel[i].y += 0.12 * dt; // warm thermal buoyancy
+      }
+    }
+    this.emberGeo.attributes.position.needsUpdate = true;
+  }
+
+  _updateLucia(dt) {
+    // Anchor dual counter-rotating Solar Corona Halo Rings to SolarCore / Rotary Drum
+    const corePos = this._findPartPoint(['solarcore_holo', 'drum_gold', 'solarcore_shellglow'], [0, 0.04, 0]) || this.modelCenter;
+    this.solarHaloGroup.position.copy(corePos);
+
+    const t = this._reducedMotion ? 0 : this._time;
+    const haloScale = (0.92 + 0.15 * this.intensity + this.animBoost * 0.24) * (this.modelRadius / 0.48);
+    this.solarHaloGroup.scale.setScalar(haloScale);
+
+    // Graceful tilted celestial astrolabe orbits wrapping horizontally/diagonally around the weapon
+    this.haloRing1.rotation.set(Math.PI * 0.36, -0.25, t * 0.55);
+    this.haloRing2.rotation.set(-Math.PI * 0.30, 0.38, -t * 0.95);
+    this.haloRing3.rotation.set(Math.PI * 0.46, t * 0.38, 0.25);
+
+    // Floating sunlit golden-white feathers drifting gracefully upward
+    const c = this.modelCenter;
+    const scaleFactor = this.modelRadius / 0.48;
+    for (const f of this.feathers) {
+      if (!this._reducedMotion) f.life += dt * 0.24;
+      if (f.life >= 1.0) f.life -= 1.0;
+      const swayX = Math.sin(t * f.swayFreq + f.phase) * f.swayAmp;
+      const swayZ = Math.cos(t * f.swayFreq * 0.85 + f.phase) * f.swayAmp;
+      const yRise = (f.life - 0.25) * 0.34 * (1.0 + this.animBoost * 0.45);
+      f.mesh.position.set(
+        c.x + f.startOffset.x * scaleFactor + swayX,
+        c.y + f.startOffset.y * scaleFactor + yRise * scaleFactor,
+        c.z + f.startOffset.z * scaleFactor + swayZ
+      );
+      // Fade scale softly at birth & vanish
+      const env = Math.sin(f.life * Math.PI);
+      f.mesh.scale.setScalar(f.scale * scaleFactor * (0.45 + 0.75 * env) * (0.8 + 0.3 * this.intensity));
+      f.mesh.rotation.set(
+        0.5 * Math.sin(t * 1.4 + f.phase),
+        t * 0.9 + f.phase,
+        0.4 * Math.cos(t * 1.1 + f.phase)
+      );
+    }
+
+    const arr = this.luciaDustGeo.attributes.position.array;
+    for (let i = 0; i < this.luciaDustCount; i++) {
+      const d = this.luciaDustMeta[i];
+      if (!this._reducedMotion) d.life += dt * 0.32;
+      if (d.life >= 1.0) d.life -= 1.0;
+      arr[i * 3 + 0] = c.x + d.ox * scaleFactor + Math.sin(t + i) * 0.015;
+      arr[i * 3 + 1] = c.y + (d.oy + (d.life - 0.3) * 0.25) * scaleFactor;
+      arr[i * 3 + 2] = c.z + d.oz * scaleFactor + Math.cos(t * 0.9 + i) * 0.015;
+    }
+    this.luciaDustGeo.attributes.position.needsUpdate = true;
+  }
+
+  _updateOptic(dt) {
+    const lensPos = this._findPartPoint(['reticle_cyan', 'optical_lens'], [0.4, 0, 0]) || this.modelCenter;
+    this.opticBeam.position.copy(lensPos);
+    this.opticRedCore.position.copy(lensPos);
+    const s = Math.max(0.4, this.modelRadius / 0.048);
+    this.opticBeam.scale.set(s * (0.9 + 0.25 * this.intensity), s, s);
+    this.opticRedCore.scale.set(s * (0.9 + 0.25 * this.intensity), s, s);
+
+    const t = this._reducedMotion ? 0.5 : (this._time * 0.72) % 1.0;
+    const scanDist = (0.008 + t * 0.048) * s;
+    this.opticScanFrame.position.copy(lensPos).add(new THREE.Vector3(scanDist, 0, 0));
+    this.opticScanFrame.scale.setScalar(s * (0.85 + t * 0.48));
+    this.opticScanMat.opacity = (1.0 - t) * 0.78 * this.intensity;
+    this.opticTargetDot.position.copy(lensPos).add(new THREE.Vector3(scanDist, 0, 0));
+    this.opticTargetDot.scale.setScalar(s * (0.9 + 0.25 * Math.sin(this._time * 12)));
   }
 }

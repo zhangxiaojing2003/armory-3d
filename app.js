@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -8,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { WeaponEnergyFX, FX_PRESETS, detectWeaponPreset } from './energy_fx.js';
+import { evaluateInspectTimeline } from './weapon_anim.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -48,12 +50,17 @@ const elFxSlider = document.getElementById('slider-fx');
 const elFxVal = document.getElementById('val-fx');
 const elExplode = document.getElementById('slider-explode');
 const elExplodeVal = document.getElementById('val-explode');
+const elDragToggle = document.getElementById('toggle-drag');
+const elDragTools = document.getElementById('drag-tools');
+const elDragSelectedLabel = document.getElementById('drag-selected-label');
+const elBtnResetParts = document.getElementById('btn-reset-parts');
 const elAutoRotate = document.getElementById('toggle-rotate');
 const elFloorToggle = document.getElementById('toggle-floor');
 
-const elAnimBlock = document.getElementById('anim-block');
 const elAnimToggle = document.getElementById('btn-anim-play');
 const elAnimScrub = document.getElementById('slider-anim');
+const elAnimStage = document.getElementById('anim-stage-label');
+const elAnimReset = document.getElementById('btn-anim-reset');
 
 // ---------------------------------------------------------------------------
 // Three.js Renderer, Scene, Lighting & Post-Processing
@@ -214,6 +221,22 @@ const pureBlackBg = new THREE.Color(0x000000);
 
 const energyFx = new WeaponEnergyFX(scene);
 
+// Interactive per-part TransformControls using a world-centroid proxy object
+// (so gizmo always snaps cleanly to the part's real geometric center even when mesh origin is at (0,0,0))
+const dragProxy = new THREE.Object3D();
+dragProxy.name = '__armory_drag_proxy__';
+scene.add(dragProxy);
+
+const transformControls = new TransformControls(camera, elCanvas);
+transformControls.setSpace('world');
+transformControls.setSize(0.85);
+const gizmoHelper = transformControls.getHelper();
+gizmoHelper.visible = false;
+scene.add(gizmoHelper);
+
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+
 // ---------------------------------------------------------------------------
 // Application State
 // ---------------------------------------------------------------------------
@@ -229,20 +252,25 @@ const state = {
   bloomStrength: 0.42,
   exposure: 1.00,
   fxEnabled: true,
-  fxStyle: 'auto',      // auto | thor | modao | lucia
+  fxStyle: 'auto',      // auto | thor | modao | dragon | lucia | optic
   fxIntensity: 1.00,
   explode: 0.0,
+  dragEnabled: false,
+  gizmoMode: 'translate', // translate | rotate
   showFloor: true,
   rootGroup: null,
   modelRadius: 0.5,
   modelCenter: new THREE.Vector3(0, 0.2, 0),
   baseCameraDist: 1.0,
-  parts: [],            // { id, name, obj, origPos, explodeDir, origMat, wireObj, visible }
+  parts: [],
   selectedPartId: null,
   mixer: null,
   animAction: null,
+  animDuration: 0,
   animPlaying: false,
-  animDuration: 0
+  animProgress: 0.0,      // 0..1 scrubbable progress
+  animCycleSec: 6.5,      // duration of procedural inspect showcase loop
+  animStageText: '待机展示'
 };
 
 const clayMaterial = new THREE.MeshStandardMaterial({
@@ -348,26 +376,125 @@ function applyMode(modeKey) {
   applyEnergyFx();
 }
 
+// ---------------------------------------------------------------------------
+// Unified Per-Part Composite Transform Pipeline
+// Cleanly composes: base rest pose + inspect timeline + explode slider + user free drag
+// ---------------------------------------------------------------------------
+function getPartTargetWorldCenter(part) {
+  const spread = state.modelRadius * 0.72 * state.explode;
+  return part.restCenterWorld
+    .clone()
+    .addScaledVector(part.explodeDir, spread)
+    .add(part.animOffset)
+    .add(part.manualOffset);
+}
+
+function applyCompositePartTransforms() {
+  if (!state.parts.length) return;
+  const totalWorldRot = new THREE.Quaternion();
+  const parentWorldQuat = new THREE.Quaternion();
+  const parentWorldScale = new THREE.Vector3();
+  const rotatedPivotWorld = new THREE.Vector3();
+  const deltaWorld = new THREE.Vector3();
+
+  for (const part of state.parts) {
+    const obj = part.obj;
+    const targetCenterWorld = getPartTargetWorldCenter(part);
+
+    // Total world-space rotation around this part's own geometric centroid
+    totalWorldRot.copy(part.manualQuat).multiply(part.animQuat);
+
+    if (obj.parent) {
+      obj.parent.getWorldQuaternion(parentWorldQuat);
+      obj.parent.getWorldScale(parentWorldScale);
+      const invParentQ = parentWorldQuat.clone().invert();
+      // obj.quaternion = invParentQ * totalWorldRot * origWorldQuat
+      obj.quaternion.copy(invParentQ).multiply(totalWorldRot).multiply(part.origWorldQuat);
+    } else {
+      obj.quaternion.copy(totalWorldRot).multiply(part.origWorldQuat);
+    }
+
+    obj.position.copy(part.origPos);
+    obj.updateMatrixWorld(true);
+
+    // Measure where the local centroid landed after rotation, then translate cleanly to targetCenterWorld
+    rotatedPivotWorld.copy(part.pivotInLocal).applyMatrix4(obj.matrixWorld);
+    deltaWorld.subVectors(targetCenterWorld, rotatedPivotWorld);
+
+    if (obj.parent) {
+      const invParentQ = parentWorldQuat.clone().invert();
+      deltaWorld.applyQuaternion(invParentQ);
+      deltaWorld.set(
+        parentWorldScale.x ? deltaWorld.x / parentWorldScale.x : deltaWorld.x,
+        parentWorldScale.y ? deltaWorld.y / parentWorldScale.y : deltaWorld.y,
+        parentWorldScale.z ? deltaWorld.z / parentWorldScale.z : deltaWorld.z
+      );
+    }
+    obj.position.add(deltaWorld);
+    obj.updateMatrixWorld(true);
+  }
+}
+
+function syncDragProxyToSelectedPart() {
+  if (!state.dragEnabled || !state.selectedPartId) {
+    transformControls.detach();
+    gizmoHelper.visible = false;
+    return;
+  }
+  const part = state.parts.find((p) => p.id === state.selectedPartId);
+  if (!part || !part.visible) {
+    transformControls.detach();
+    gizmoHelper.visible = false;
+    return;
+  }
+  const center = getPartTargetWorldCenter(part);
+  dragProxy.position.copy(center);
+  dragProxy.quaternion.identity();
+  dragProxy.updateMatrixWorld(true);
+  transformControls.setMode(state.gizmoMode);
+  transformControls.attach(dragProxy);
+  gizmoHelper.visible = true;
+}
+
 function applyExplode(amount) {
   state.explode = amount;
   elExplodeVal.textContent = Math.round(amount * 100) + '%';
-  const spread = state.modelRadius * 0.72 * amount;
-  for (const part of state.parts) {
-    // Convert world-space explosion offset cleanly into parent local space
-    const worldDelta = part.explodeDir.clone().multiplyScalar(spread);
-    if (part.obj.parent) {
-      const invQuat = new THREE.Quaternion();
-      part.obj.parent.getWorldQuaternion(invQuat).invert();
-      const parentScale = new THREE.Vector3();
-      part.obj.parent.getWorldScale(parentScale);
-      worldDelta.applyQuaternion(invQuat);
-      worldDelta.set(
-        parentScale.x ? worldDelta.x / parentScale.x : worldDelta.x,
-        parentScale.y ? worldDelta.y / parentScale.y : worldDelta.y,
-        parentScale.z ? worldDelta.z / parentScale.z : worldDelta.z
-      );
-    }
-    part.obj.position.copy(part.origPos).add(worldDelta);
+  applyCompositePartTransforms();
+  if (!_isDraggingPart) syncDragProxyToSelectedPart();
+}
+
+function setAnimProgress(t) {
+  state.animProgress = THREE.MathUtils.clamp(t, 0, 1);
+  if (elAnimScrub) elAnimScrub.value = String(state.animProgress);
+
+  if (state.mixer && state.animAction && state.animDuration > 0) {
+    state.animAction.time = state.animProgress * state.animDuration;
+    state.mixer.update(0);
+    state.animStageText = '内置骨骼动画';
+    energyFx.setAnimBoost(Math.sin(state.animProgress * Math.PI) * 0.5);
+  } else {
+    const presetKey = detectWeaponPreset(state.activeAsset);
+    const info = evaluateInspectTimeline(presetKey, state.parts, state.animProgress);
+    state.animStageText = state.animProgress <= 0.001 ? '待机展示' : info.stageLabel;
+    energyFx.setAnimBoost(info.fxBoost);
+    applyCompositePartTransforms();
+    if (!_isDraggingPart) syncDragProxyToSelectedPart();
+  }
+
+  const pct = Math.round(state.animProgress * 100);
+  if (elAnimStage) {
+    elAnimStage.textContent = `${pct}% · ${state.animStageText}`;
+  }
+}
+
+function setAnimPlaying(flag) {
+  state.animPlaying = Boolean(flag);
+  if (state.animAction) {
+    state.animAction.paused = !state.animPlaying;
+  }
+  if (elAnimToggle) {
+    elAnimToggle.textContent = state.animPlaying ? '暂停' : '播放';
+    elAnimToggle.classList.toggle('playing', state.animPlaying);
   }
 }
 
@@ -493,6 +620,8 @@ function makeBloomOnlyMaterial(origMat) {
 }
 
 function disposeCurrentModel() {
+  transformControls.detach();
+  gizmoHelper.visible = false;
   if (state.mixer) {
     state.mixer.stopAllAction();
     state.mixer = null;
@@ -513,6 +642,21 @@ function disposeCurrentModel() {
   }
   state.parts = [];
   state.selectedPartId = null;
+  if (elDragSelectedLabel) elDragSelectedLabel.textContent = '点击模型任意模块即可拖动';
+}
+
+function selectPart(part) {
+  if (!part) {
+    state.selectedPartId = null;
+    highlightPart(null);
+    if (elDragSelectedLabel) elDragSelectedLabel.textContent = '点击模型任意模块即可拖动';
+  } else {
+    state.selectedPartId = part.id;
+    highlightPart(part);
+    if (elDragSelectedLabel) elDragSelectedLabel.textContent = `已选：${part.name}`;
+  }
+  syncDragProxyToSelectedPart();
+  renderPartsList();
 }
 
 function renderPartsList() {
@@ -536,18 +680,16 @@ function renderPartsList() {
       part.visible = !part.visible;
       part.obj.visible = part.visible;
       if (part.wireObj) part.wireObj.visible = (state.mode === 'wire') && part.visible;
+      if (state.selectedPartId === part.id && !part.visible) syncDragProxyToSelectedPart();
       renderPartsList();
     };
 
     li.onclick = () => {
       if (state.selectedPartId === part.id) {
-        state.selectedPartId = null;
-        highlightPart(null);
+        selectPart(null);
       } else {
-        state.selectedPartId = part.id;
-        highlightPart(part);
+        selectPart(part);
       }
-      renderPartsList();
     };
 
     li.appendChild(nameSpan);
@@ -770,14 +912,18 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     }
 
     const pBox = new THREE.Box3().setFromObject(obj);
-    const pCenter = new THREE.Vector3();
-    pBox.getCenter(pCenter);
-    const dir = pCenter.sub(modelCenterWorld);
+    const restCenterWorld = new THREE.Vector3();
+    pBox.getCenter(restCenterWorld);
+    const dir = restCenterWorld.clone().sub(modelCenterWorld);
     if (dir.lengthSq() < 1e-8) {
       dir.set(0, 1, 0);
     } else {
       dir.normalize();
     }
+
+    const origWorldQuat = new THREE.Quaternion();
+    obj.getWorldQuaternion(origWorldQuat);
+    const pivotInLocal = obj.worldToLocal(restCenterWorld.clone());
 
     const wfGeo = new THREE.WireframeGeometry(obj.geometry);
     const wfMat = new THREE.LineBasicMaterial({ color: 0x1b2432, transparent: true, opacity: 0.72 });
@@ -790,7 +936,15 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       name: obj.name || `Part_${idx}`,
       obj,
       origPos: obj.position.clone(),
+      origQuat: obj.quaternion.clone(),
+      origWorldQuat,
+      restCenterWorld,
+      pivotInLocal,
       explodeDir: dir,
+      animOffset: new THREE.Vector3(),
+      animQuat: new THREE.Quaternion(),
+      manualOffset: new THREE.Vector3(),
+      manualQuat: new THREE.Quaternion(),
       origMat: obj.material,
       bloomMat: makeBloomOnlyMaterial(obj.material),
       wireObj: wf,
@@ -801,20 +955,21 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   state.rootGroup = wrapper;
   scene.add(wrapper);
 
-  // Animations
+  // Built-in GLB animations or procedural inspect timeline
   if (animations && animations.length > 0) {
     state.mixer = new THREE.AnimationMixer(model);
     const clip = animations[0];
     state.animDuration = clip.duration;
     state.animAction = state.mixer.clipAction(clip);
     state.animAction.play();
-    state.animPlaying = true;
-    elAnimBlock.classList.remove('hidden');
-    elAnimToggle.textContent = '暂停';
+    state.animAction.paused = true;
   } else {
-    elAnimBlock.classList.add('hidden');
-    state.animPlaying = false;
+    state.animDuration = 0;
   }
+  setAnimPlaying(false);
+  const initAnim = state._pendingAnim ?? 0;
+  state._pendingAnim = null;
+  setAnimProgress(initAnim);
 
   positionLightsForRadius(state.modelRadius);
   const envP = ENV_PRESETS[state.env] || ENV_PRESETS.armory;
@@ -824,7 +979,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     setCameraView('hero');
   }
 
-  // Bind dynamic energy arc system for every asset with its dedicated preset
+  // Bind weapon-specific VFX system
   const detectedFx = detectWeaponPreset(asset);
   energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
 
@@ -993,6 +1148,7 @@ async function initApp() {
   const wantEnv = q.get('env');
   const wantMode = q.get('mode');
   const wantExplode = q.get('explode');
+  const wantAnim = q.get('anim');
 
   if (wantEnv && ENV_PRESETS[wantEnv]) applyEnv(wantEnv);
   else applyEnv('armory');
@@ -1005,6 +1161,9 @@ async function initApp() {
     state.explode = ev;
     elExplode.value = String(ev);
     elExplodeVal.textContent = Math.round(ev * 100) + '%';
+  }
+  if (wantAnim !== null) {
+    state._pendingAnim = Math.max(0, Math.min(1, parseFloat(wantAnim) || 0));
   }
 
   let initial = state.assets.find((a) => a.id.toLowerCase().includes('thor')) || state.assets[0];
@@ -1147,6 +1306,118 @@ elExplode.oninput = () => {
   applyExplode(parseFloat(elExplode.value));
 };
 
+// Free Per-Part Dragging via TransformControls + Raycaster picking
+let _isDraggingPart = false;
+let _justFinishedDragAt = 0;
+const _dragStartProxyPos = new THREE.Vector3();
+const _dragStartProxyQuat = new THREE.Quaternion();
+const _dragStartManualOffset = new THREE.Vector3();
+const _dragStartManualQuat = new THREE.Quaternion();
+
+transformControls.addEventListener('dragging-changed', (event) => {
+  const dragging = Boolean(event.value);
+  controls.enabled = !dragging;
+  _isDraggingPart = dragging;
+  if (!dragging) _justFinishedDragAt = performance.now();
+  const part = state.parts.find((p) => p.id === state.selectedPartId);
+  if (!part) return;
+  if (dragging) {
+    _dragStartProxyPos.copy(dragProxy.position);
+    _dragStartProxyQuat.copy(dragProxy.quaternion);
+    _dragStartManualOffset.copy(part.manualOffset);
+    _dragStartManualQuat.copy(part.manualQuat);
+  } else {
+    syncDragProxyToSelectedPart();
+  }
+});
+
+transformControls.addEventListener('objectChange', () => {
+  if (!_isDraggingPart) return;
+  const part = state.parts.find((p) => p.id === state.selectedPartId);
+  if (!part) return;
+  const deltaPos = dragProxy.position.clone().sub(_dragStartProxyPos);
+  part.manualOffset.copy(_dragStartManualOffset).add(deltaPos);
+
+  const deltaQuat = dragProxy.quaternion.clone().multiply(_dragStartProxyQuat.clone().invert());
+  part.manualQuat.copy(deltaQuat).multiply(_dragStartManualQuat);
+
+  applyCompositePartTransforms();
+});
+
+elDragToggle.onchange = () => {
+  state.dragEnabled = elDragToggle.checked;
+  elDragTools.classList.toggle('hidden', !state.dragEnabled);
+  if (state.dragEnabled) {
+    if (!state.selectedPartId && state.parts.length > 0) {
+      // Auto-select a recognizable interactive part (magazine/scabbard/drum/cap) or first part
+      const fav = state.parts.find((p) => /magazine|scabbard|suppressor|rotarydrum|plasmablade|battery_cap/i.test(p.name)) || state.parts[0];
+      selectPart(fav);
+    } else {
+      syncDragProxyToSelectedPart();
+    }
+    showToast('已开启自由拖拽：点击任意模块即可拖动坐标轴');
+  } else {
+    syncDragProxyToSelectedPart();
+  }
+};
+
+document.querySelectorAll('#seg-gizmo button').forEach((btn) => {
+  btn.onclick = () => {
+    state.gizmoMode = btn.dataset.gmode;
+    document.querySelectorAll('#seg-gizmo button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.gmode === state.gizmoMode);
+    });
+    transformControls.setMode(state.gizmoMode);
+  };
+});
+
+elBtnResetParts.onclick = () => {
+  for (const part of state.parts) {
+    part.manualOffset.set(0, 0, 0);
+    part.manualQuat.identity();
+  }
+  elExplode.value = '0';
+  state.explode = 0;
+  elExplodeVal.textContent = '0%';
+  setAnimPlaying(false);
+  setAnimProgress(0);
+  applyCompositePartTransforms();
+  syncDragProxyToSelectedPart();
+  showToast('全部模块已恢复出厂装配位置');
+};
+
+// Direct click/tap picking on 3D canvas when free-drag mode is enabled
+let _pickDownX = 0;
+let _pickDownY = 0;
+elCanvas.addEventListener('pointerdown', (e) => {
+  _pickDownX = e.clientX;
+  _pickDownY = e.clientY;
+  if (window.innerWidth <= 900) closeMobileDrawers();
+});
+
+elCanvas.addEventListener('pointerup', (e) => {
+  if (!state.dragEnabled || _isDraggingPart || !state.parts.length) return;
+  if (performance.now() - _justFinishedDragAt < 180) return;
+  const distSq = (e.clientX - _pickDownX) ** 2 + (e.clientY - _pickDownY) ** 2;
+  if (distSq > 36) return; // Ignore orbit drags (> 6px movement)
+
+  const rect = elCanvas.getBoundingClientRect();
+  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, camera);
+
+  const visibleMeshes = state.parts.filter((p) => p.visible).map((p) => p.obj);
+  const hits = raycaster.intersectObjects(visibleMeshes, false);
+  if (hits.length > 0) {
+    const hitObj = hits[0].object;
+    const matched = state.parts.find((p) => p.obj === hitObj);
+    if (matched) {
+      selectPart(matched);
+      showToast(`已选中模块：${matched.name}`);
+    }
+  }
+});
+
 elAutoRotate.onchange = () => {
   controls.autoRotate = elAutoRotate.checked;
 };
@@ -1158,16 +1429,17 @@ elFloorToggle.onchange = () => {
 };
 
 elAnimToggle.onclick = () => {
-  if (!state.animAction) return;
-  state.animPlaying = !state.animPlaying;
-  state.animAction.paused = !state.animPlaying;
-  elAnimToggle.textContent = state.animPlaying ? '暂停' : '播放';
+  setAnimPlaying(!state.animPlaying);
 };
 
 elAnimScrub.oninput = () => {
-  if (!state.animAction || !state.animDuration) return;
-  state.animAction.time = parseFloat(elAnimScrub.value) * state.animDuration;
-  state.mixer.update(0);
+  if (state.animPlaying) setAnimPlaying(false);
+  setAnimProgress(parseFloat(elAnimScrub.value));
+};
+
+elAnimReset.onclick = () => {
+  setAnimPlaying(false);
+  setAnimProgress(0);
 };
 
 function closeMobileDrawers() {
@@ -1185,11 +1457,6 @@ elBtnMobileControls.onclick = () => {
   closeMobileDrawers();
   if (!wasOpen) document.body.classList.add('mobile-right-open');
 };
-
-// Tap on 3D canvas dismisses open mobile drawers
-elCanvas.addEventListener('pointerdown', () => {
-  if (window.innerWidth <= 900) closeMobileDrawers();
-});
 
 if (elBtnShare) {
   elBtnShare.onclick = async () => {
@@ -1288,31 +1555,38 @@ window.addEventListener('resize', () => {
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = clock.getDelta();
-  if (state.mixer && state.animPlaying) {
-    state.mixer.update(dt);
-    if (state.animDuration > 0 && state.animAction) {
-      elAnimScrub.value = String((state.animAction.time % state.animDuration) / state.animDuration);
+  const dt = Math.min(0.05, clock.getDelta());
+  if (state.animPlaying) {
+    if (state.mixer && state.animAction && state.animDuration > 0) {
+      state.mixer.update(dt);
+      const nextP = (state.animAction.time % state.animDuration) / state.animDuration;
+      setAnimProgress(nextP);
+    } else {
+      const nextP = (state.animProgress + dt / state.animCycleSec) % 1.0;
+      setAnimProgress(nextP);
     }
   }
   controls.update();
   energyFx.update(dt, camera);
 
   if (state.bloomEnabled && state.mode === 'pbr') {
-    // Pass 1: Pure Emissive + Energy FX Selective Bloom (metal surfaces 100% masked to black -> mathematically zero glare)
+    // Pass 1: Pure Emissive + Weapon VFX Selective Bloom (mask metal & gizmo out -> zero glare)
     const savedBg = scene.background;
     const savedFloor = floorGroup.visible;
+    const savedGizmo = gizmoHelper.visible;
     scene.background = pureBlackBg;
     floorGroup.visible = false;
+    gizmoHelper.visible = false;
     for (const part of state.parts) {
       part.obj.material = part.bloomMat;
     }
 
     bloomComposer.render();
 
-    // Restore full PBR materials & background for Pass 2
+    // Restore full PBR materials, floor & transform gizmo for Pass 2
     scene.background = savedBg;
     floorGroup.visible = savedFloor;
+    gizmoHelper.visible = savedGizmo;
     for (const part of state.parts) {
       part.obj.material = part.origMat;
     }

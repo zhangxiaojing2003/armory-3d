@@ -528,16 +528,101 @@ input[type="range"] {
   color: var(--text-primary);
 }
 
-/* Bottom Floating Camera Bar */
-.camera-dock {
+/* Free Part Drag Controls */
+.drag-tools {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drag-tools.hidden {
+  display: none;
+}
+
+.drag-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drag-hint-row .control-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Bottom Floating Timeline + Camera Stack */
+.bottom-dock-stack {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 14px;
   transform: translateX(-50%);
   z-index: 16;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 24px);
+}
+
+.timeline-dock {
+  display: flex;
   align-items: center;
   gap: 10px;
+  width: min(520px, calc(100vw - 24px));
+  padding: 6px 10px;
+  background: var(--surface-panel);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+}
+
+.timeline-btn {
+  appearance: none;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.timeline-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.timeline-btn.playing {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.timeline-slider {
+  flex: 1;
+  min-width: 80px;
+}
+
+.timeline-stage {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.camera-dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 5px 8px;
   background: var(--surface-panel);
   backdrop-filter: blur(16px);
@@ -648,9 +733,22 @@ body.public-mode .public-only {
     opacity: 1;
     pointer-events: auto;
   }
-  .camera-dock {
-    bottom: 12px;
+  .bottom-dock-stack {
+    bottom: 10px;
     gap: 6px;
+  }
+  .timeline-dock {
+    width: calc(100vw - 16px);
+    padding: 5px 8px;
+    gap: 7px;
+  }
+  .timeline-stage {
+    max-width: 112px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .camera-dock {
+    gap: 5px;
     padding: 4px 6px;
     max-width: calc(100vw - 16px);
   }
