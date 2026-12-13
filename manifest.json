@@ -1,0 +1,126 @@
+{
+  "mode": "public_static",
+  "title": "Armory 3D",
+  "assets": [
+    {
+      "id": "modao_qianren.glb",
+      "name": "魔刀千刃",
+      "base_name": "魔刀千刃",
+      "filename": "modao_qianren.glb",
+      "format": "glb",
+      "group": "刺客伍六七",
+      "group_key": "cike_wuliuqi",
+      "model_url": "./models/modao_qianren.glb",
+      "glb_url": "./models/modao_qianren.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 11765840,
+      "meta": {
+        "nodes": 15,
+        "meshes": 13,
+        "materials": 1,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
+      "id": "m4a1_thor_v5_pbr.glb",
+      "name": "M4A1-雷神",
+      "base_name": "M4A1-雷神",
+      "filename": "m4a1_thor_v5_pbr.glb",
+      "format": "glb",
+      "group": "穿越火线 (CF)",
+      "group_key": "cf",
+      "model_url": "./models/m4a1_thor_v5_pbr.glb",
+      "glb_url": "./models/m4a1_thor_v5_pbr.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 8838300,
+      "meta": {
+        "nodes": 24,
+        "meshes": 20,
+        "materials": 1,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
+      "id": "hurricane_dragon_game_ready.glb",
+      "name": "飓风之龙",
+      "base_name": "飓风之龙",
+      "filename": "hurricane_dragon_game_ready.glb",
+      "format": "glb",
+      "group": "逆战",
+      "group_key": "nizhan",
+      "model_url": "./models/hurricane_dragon_game_ready.glb",
+      "glb_url": "./models/hurricane_dragon_game_ready.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 10885876,
+      "meta": {
+        "nodes": 16,
+        "meshes": 16,
+        "materials": 1,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
+      "id": "NZ_Future_Hurricane_Dragon_Lucia_4K.glb",
+      "name": "飓风之龙 · 露西亚",
+      "base_name": "飓风之龙 · 露西亚",
+      "filename": "NZ_Future_Hurricane_Dragon_Lucia_4K.glb",
+      "format": "glb",
+      "group": "逆战",
+      "group_key": "nizhan",
+      "model_url": "./models/NZ_Future_Hurricane_Dragon_Lucia_4K.glb",
+      "glb_url": "./models/NZ_Future_Hurricane_Dragon_Lucia_4K.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 13210384,
+      "meta": {
+        "nodes": 23,
+        "meshes": 23,
+        "materials": 3,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
+      "id": "tactical_holo_sight.glb",
+      "name": "战术全息红点瞄具",
+      "base_name": "战术全息红点瞄具",
+      "filename": "tactical_holo_sight.glb",
+      "format": "glb",
+      "group": "Sculta 原型实验",
+      "group_key": "sculta_eval",
+      "model_url": "./models/tactical_holo_sight.glb",
+      "glb_url": "./models/tactical_holo_sight.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 258244,
+      "meta": {
+        "nodes": 26,
+        "meshes": 17,
+        "materials": 12,
+        "has_emissive": true,
+        "animations": []
+      }
+    }
+  ]
+}

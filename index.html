@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Armory 3D · 本地资产检视与 Sculta 热重载</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./three/build/three.module.js",
+        "three/addons/": "./three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage-wrap" data-env="armory">
+    <canvas id="stage-canvas"></canvas>
+  </div>
+
+  <header class="topbar">
+    <div class="brand-group">
+      <h1 class="brand-wordmark">Armory 3D</h1>
+      <span id="active-meta" class="active-meta tabular">正在加载模型库...</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-open-f3d" class="action-link local-only hide-mobile" disabled>F3D 独立窗</button>
+      <button id="btn-reveal-finder" class="action-link local-only hide-mobile" disabled>Finder 定位</button>
+      <button id="btn-open-blender" class="action-link action-primary local-only hide-mobile" disabled>在 Blender 打开</button>
+      <button id="btn-share-link" class="action-link public-only hide-mobile">复制链接</button>
+      <button id="btn-mobile-models" class="action-link mobile-only">模型库</button>
+      <button id="btn-mobile-controls" class="action-link mobile-only">特效与拆解</button>
+      <button id="btn-toggle-panels" class="action-link hide-mobile">纯净视图</button>
+    </div>
+  </header>
+
+  <aside class="drawer drawer-left" aria-label="本地模型库">
+    <div class="drawer-scroll">
+      <h2 id="library-title" class="section-title">本地模型库</h2>
+      <div id="seg-fmt" class="segmented full-width local-only" style="margin-bottom: 12px;" role="group" aria-label="格式筛选">
+        <button data-fmt="all" class="active">全部</button>
+        <button data-fmt="glb">GLB</button>
+        <button data-fmt="fbx">FBX</button>
+      </div>
+      <div id="asset-directory"></div>
+    </div>
+    <div id="sculta-footer" class="sculta-footer hidden">
+      <div id="sculta-status" class="sculta-status-line">等待 Sculta 文件保存...</div>
+      <button id="btn-rebuild" class="action-link">立即重编 .glb + .blend</button>
+    </div>
+  </aside>
+
+  <aside class="drawer drawer-right" aria-label="检视与特效控制">
+    <div class="drawer-scroll">
+      <section class="section-block">
+        <h2 class="section-title">显示与棚拍光效</h2>
+        <div id="seg-mode" class="segmented full-width" role="group" aria-label="显示模式">
+          <button data-mode="pbr" class="active">PBR 实体</button>
+          <button data-mode="wire">拓扑线框</button>
+          <button data-mode="clay">白模查面</button>
+        </div>
+
+        <div id="seg-env" class="segmented full-width" style="margin-top: 8px;" role="group" aria-label="棚拍光照">
+          <button data-env="armory" class="active">暗棚</button>
+          <button data-env="light">亮棚</button>
+          <button data-env="steel">冷棚</button>
+          <button data-env="black">纯黑</button>
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">自发光辉光 (Bloom)</span>
+          <label class="switch">
+            <input id="toggle-bloom" type="checkbox" checked />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span class="control-label">辉光强度</span>
+            <span id="val-bloom" class="control-value tabular">0.42</span>
+          </div>
+          <input id="slider-bloom" type="range" min="0" max="1.4" step="0.05" value="0.42" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span class="control-label">棚拍曝光</span>
+            <span id="val-exposure" class="control-value tabular">1.00</span>
+          </div>
+          <input id="slider-exposure" type="range" min="0.5" max="1.8" step="0.05" value="1.00" />
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">武器能量特效</span>
+          <label class="switch">
+            <input id="toggle-fx" type="checkbox" checked />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <div class="select-group">
+          <select id="select-fx" class="native-select" aria-label="能量特效风格">
+            <option value="auto">自动匹配当前装备</option>
+            <option value="thor">雷神 · 电光冰蓝</option>
+            <option value="modao">魔刀 · 暗紫碎雷</option>
+            <option value="dragon">飓风之龙 · 赤橙龙焰</option>
+            <option value="lucia">露西亚 · 晨曦金焰</option>
+            <option value="optic">全息 · 青光微脉冲</option>
+          </select>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span class="control-label">特效强度</span>
+            <span id="val-fx" class="control-value tabular">1.00</span>
+          </div>
+          <input id="slider-fx" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
+        </div>
+      </section>
+
+      <section class="section-block">
+        <h2 class="section-title">结构拆解与展台</h2>
+
+        <div class="slider-group" style="margin-top: 4px;">
+          <div class="slider-header">
+            <span class="control-label">分件爆炸拆解</span>
+            <span id="val-explode" class="control-value tabular">0%</span>
+          </div>
+          <input id="slider-explode" type="range" min="0" max="1" step="0.01" value="0" />
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">展台自动旋转</span>
+          <label class="switch">
+            <input id="toggle-rotate" type="checkbox" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <div class="control-row">
+          <span class="control-label">地面网格与投影</span>
+          <label class="switch">
+            <input id="toggle-floor" type="checkbox" checked />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+      </section>
+
+      <section id="anim-block" class="section-block anim-block hidden">
+        <h2 class="section-title">动画播放</h2>
+        <div class="control-row">
+          <button id="btn-anim-play" class="action-link">暂停</button>
+          <input id="slider-anim" type="range" min="0" max="1" step="0.005" value="0" />
+        </div>
+      </section>
+
+      <section class="section-block">
+        <h2 id="parts-title" class="section-title">独立分件</h2>
+        <ul id="parts-list" class="parts-list"></ul>
+      </section>
+    </div>
+  </aside>
+
+  <nav class="camera-dock" aria-label="机位视角与缩放">
+    <div id="seg-view" class="segmented">
+      <button data-view="hero" class="active">3/4 视角</button>
+      <button data-view="side">正侧视图</button>
+      <button data-view="top">俯视视图</button>
+      <button data-view="rear">背面视角</button>
+    </div>
+    <div class="segmented" role="group" aria-label="缩放控制">
+      <button id="btn-zoom-out" title="缩小 (-)">−</button>
+      <button id="btn-zoom-reset" title="重置镜头 (R)">100%</button>
+      <button id="btn-zoom-in" title="放大 (+)">+</button>
+    </div>
+  </nav>
+
+  <div id="loading-scrim" class="loading-scrim">正在加载模型...</div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

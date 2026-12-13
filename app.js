@@ -1,0 +1,1344 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { WeaponEnergyFX, FX_PRESETS, detectWeaponPreset } from './energy_fx.js';
+
+// ---------------------------------------------------------------------------
+// DOM references
+// ---------------------------------------------------------------------------
+const elCanvas = document.getElementById('stage-canvas');
+const elStageWrap = document.getElementById('stage-wrap');
+const elAssetDir = document.getElementById('asset-directory');
+const elActiveMeta = document.getElementById('active-meta');
+const elPartsList = document.getElementById('parts-list');
+const elPartsTitle = document.getElementById('parts-title');
+const elLoading = document.getElementById('loading-scrim');
+const elToast = document.getElementById('toast');
+
+const elScultaFooter = document.getElementById('sculta-footer');
+const elScultaStatus = document.getElementById('sculta-status');
+const elBtnRebuild = document.getElementById('btn-rebuild');
+
+const elBtnF3d = document.getElementById('btn-open-f3d');
+const elBtnFinder = document.getElementById('btn-reveal-finder');
+const elBtnBlender = document.getElementById('btn-open-blender');
+const elBtnShare = document.getElementById('btn-share-link');
+const elBtnMobileModels = document.getElementById('btn-mobile-models');
+const elBtnMobileControls = document.getElementById('btn-mobile-controls');
+const elBtnTogglePanels = document.getElementById('btn-toggle-panels');
+const elLibraryTitle = document.getElementById('library-title');
+const elBtnZoomOut = document.getElementById('btn-zoom-out');
+const elBtnZoomReset = document.getElementById('btn-zoom-reset');
+const elBtnZoomIn = document.getElementById('btn-zoom-in');
+
+const elBloomToggle = document.getElementById('toggle-bloom');
+const elBloomStrength = document.getElementById('slider-bloom');
+const elBloomVal = document.getElementById('val-bloom');
+const elExposure = document.getElementById('slider-exposure');
+const elExposureVal = document.getElementById('val-exposure');
+const elFxToggle = document.getElementById('toggle-fx');
+const elFxSelect = document.getElementById('select-fx');
+const elFxSlider = document.getElementById('slider-fx');
+const elFxVal = document.getElementById('val-fx');
+const elExplode = document.getElementById('slider-explode');
+const elExplodeVal = document.getElementById('val-explode');
+const elAutoRotate = document.getElementById('toggle-rotate');
+const elFloorToggle = document.getElementById('toggle-floor');
+
+const elAnimBlock = document.getElementById('anim-block');
+const elAnimToggle = document.getElementById('btn-anim-play');
+const elAnimScrub = document.getElementById('slider-anim');
+
+// ---------------------------------------------------------------------------
+// Three.js Renderer, Scene, Lighting & Post-Processing
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({
+  canvas: elCanvas,
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: true
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x11141a);
+
+const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.002, 50);
+const controls = new OrbitControls(camera, elCanvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.enableZoom = true;
+controls.zoomSpeed = 1.25;
+controls.zoomToCursor = true;
+controls.autoRotate = false;
+controls.autoRotateSpeed = 1.4;
+
+// Custom anti-glare softbox studio PMREM environment
+// Unlike Three.js RoomEnvironment (which uses harsh intensity=100 panels that blow out polished silver),
+// every softbox here stays <= 2.1 so brushed metal stays silky at all 360° angles with zero glare.
+function buildSoftStudioEnvironment(pmremGenerator) {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x1b202a);
+
+  const addPanel = (w, h, pos, lookAt, colorHex, lum) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colorHex).multiplyScalar(lum),
+      side: THREE.DoubleSide
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+    envScene.add(mesh);
+  };
+
+  // Broad overhead satin softbox (gentle luminance <= 1.15 so brushed metal stays silky at every 360° angle)
+  addPanel(16, 12, [0, 8, 0], [0, 0, 0], 0xe8eef6, 1.12);
+  // Warm-neutral front-right soft strip
+  addPanel(10, 6, [7, 3.5, 6], [0, 0, 0], 0xfcf4e8, 1.02);
+  // Cool steel left fill strip
+  addPanel(10, 6, [-8, 2.5, 5], [0, 0, 0], 0xcfe2ff, 0.96);
+  // Soft rear rim strip to trace weapon silhouette cleanly
+  addPanel(14, 4, [0, 3.5, -9], [0, 0, 0], 0xdbe7fa, 1.08);
+  // Soft ground bounce
+  addPanel(20, 20, [0, -5, 0], [0, 0, 0], 0x2e3646, 0.80);
+
+  const rt = pmremGenerator.fromScene(envScene, 0.10);
+  envScene.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) o.material.dispose();
+  });
+  return rt.texture;
+}
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = buildSoftStudioEnvironment(pmrem);
+scene.environment = envTex;
+scene.environmentIntensity = 1.05;
+
+// Glare-free pure IBL studio rig: zero harsh point/rim specular bombs; soft key only casts gentle shadow
+const hemiLight = new THREE.HemisphereLight(0xe0e9f7, 0x2a3140, 0.68);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.22);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.bias = -0.0003;
+keyLight.shadow.radius = 4;
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xcfe0ff, 0.0);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xffe9cf, 0.0);
+scene.add(rimLight);
+
+// Ground shadow + subtle scale grid
+const floorGroup = new THREE.Group();
+const shadowMat = new THREE.ShadowMaterial({ opacity: 0.34 });
+const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), shadowMat);
+shadowPlane.rotation.x = -Math.PI / 2;
+shadowPlane.position.y = -0.0002;
+shadowPlane.receiveShadow = true;
+floorGroup.add(shadowPlane);
+
+let gridHelper = new THREE.GridHelper(2, 20, 0x384152, 0x202631);
+gridHelper.position.y = -0.0001;
+floorGroup.add(gridHelper);
+scene.add(floorGroup);
+
+// True Dual-Pass Selective Bloom Pipeline
+// Pass 1 (bloomComposer): renders ONLY pure emissive maps + 3D energy arcs (all metal surfaces masked to pure black occluders)
+// Pass 2 (finalComposer): renders clean anti-glare PBR scene and additively composites Pass 1 glow + ACES tone mapping
+const renderPass = new RenderPass(scene, camera);
+
+const bloomComposer = new EffectComposer(renderer);
+bloomComposer.renderToScreen = false;
+bloomComposer.addPass(renderPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.42,  // smooth emissive/arc glow strength
+  0.42,  // tight refined halo
+  0.18   // low threshold is completely safe because metallic specular is 100% masked out of this pass!
+);
+bloomComposer.addPass(bloomPass);
+
+const mixPass = new ShaderPass(
+  new THREE.ShaderMaterial({
+    uniforms: {
+      baseTexture: { value: null },
+      bloomTexture: { value: bloomComposer.renderTarget2.texture }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D baseTexture;
+      uniform sampler2D bloomTexture;
+      varying vec2 vUv;
+      void main() {
+        gl_FragColor = texture2D(baseTexture, vUv) + vec4(1.0) * texture2D(bloomTexture, vUv);
+      }
+    `,
+    defines: {}
+  }),
+  'baseTexture'
+);
+mixPass.needsSwap = true;
+
+const finalComposer = new EffectComposer(renderer);
+finalComposer.addPass(renderPass);
+finalComposer.addPass(mixPass);
+finalComposer.addPass(new OutputPass());
+
+// Pure black depth-occluder for non-emissive surfaces during Selective Bloom Pass
+const darkOccluderMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+const pureBlackBg = new THREE.Color(0x000000);
+
+const energyFx = new WeaponEnergyFX(scene);
+
+// ---------------------------------------------------------------------------
+// Application State
+// ---------------------------------------------------------------------------
+const state = {
+  publicStatic: false,
+  assets: [],
+  formatFilter: 'all',  // all | glb | fbx
+  activeAsset: null,
+  f3dAvailable: false,
+  mode: 'pbr',          // pbr | wire | clay
+  env: 'armory',        // armory | light | steel | black
+  bloomEnabled: true,
+  bloomStrength: 0.42,
+  exposure: 1.00,
+  fxEnabled: true,
+  fxStyle: 'auto',      // auto | thor | modao | lucia
+  fxIntensity: 1.00,
+  explode: 0.0,
+  showFloor: true,
+  rootGroup: null,
+  modelRadius: 0.5,
+  modelCenter: new THREE.Vector3(0, 0.2, 0),
+  baseCameraDist: 1.0,
+  parts: [],            // { id, name, obj, origPos, explodeDir, origMat, wireObj, visible }
+  selectedPartId: null,
+  mixer: null,
+  animAction: null,
+  animPlaying: false,
+  animDuration: 0
+};
+
+const clayMaterial = new THREE.MeshStandardMaterial({
+  color: 0xd9dde3,
+  metalness: 0.12,
+  roughness: 0.48
+});
+
+const clayWireBase = new THREE.MeshStandardMaterial({
+  color: 0xcfd5de,
+  metalness: 0.1,
+  roughness: 0.55,
+  polygonOffset: true,
+  polygonOffsetFactor: 1,
+  polygonOffsetUnits: 1
+});
+
+const gltfLoader = new GLTFLoader();
+const fbxLoader = new FBXLoader();
+const texLoader = new THREE.TextureLoader();
+const clock = new THREE.Clock();
+let toastTimer = null;
+
+function showToast(msg) {
+  elToast.textContent = msg;
+  elToast.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => elToast.classList.remove('visible'), 2600);
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+}
+
+// ---------------------------------------------------------------------------
+// Environment & Shading Controls
+// ---------------------------------------------------------------------------
+const ENV_PRESETS = {
+  armory: { bg: 0x11151c, envInt: 1.05, hemi: 0.68, key: 0.22, fill: 0.0, rim: 0.0, shadowOp: 0.42, gridA: 0x3b4456, gridB: 0x1f2530, bloomThresh: 0.18 },
+  light:  { bg: 0xdce0e6, envInt: 1.08, hemi: 0.82, key: 0.30, fill: 0.0, rim: 0.0, shadowOp: 0.20, gridA: 0x9aa3b2, gridB: 0xc2c8d2, bloomThresh: 0.24 },
+  steel:  { bg: 0x0d1520, envInt: 0.98, hemi: 0.62, key: 0.20, fill: 0.0, rim: 0.0, shadowOp: 0.45, gridA: 0x2c425e, gridB: 0x152233, bloomThresh: 0.18 },
+  black:  { bg: 0x040507, envInt: 0.48, hemi: 0.28, key: 0.14, fill: 0.0, rim: 0.0, shadowOp: 0.0,  gridA: 0x232934, gridB: 0x11151b, bloomThresh: 0.15 }
+};
+
+function applyEnv(envKey) {
+  state.env = envKey;
+  const p = ENV_PRESETS[envKey] || ENV_PRESETS.armory;
+  elStageWrap.dataset.env = envKey;
+  scene.background = new THREE.Color(p.bg);
+  scene.environmentIntensity = p.envInt;
+  hemiLight.intensity = p.hemi;
+  keyLight.intensity = p.key;
+  fillLight.intensity = p.fill;
+  rimLight.intensity = p.rim;
+  shadowMat.opacity = p.shadowOp;
+  bloomPass.threshold = p.bloomThresh;
+  rebuildGrid(state.modelRadius, p.gridA, p.gridB);
+
+  document.querySelectorAll('#seg-env button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.env === envKey);
+  });
+}
+
+function applyEnergyFx() {
+  const autoPreset = detectWeaponPreset(state.activeAsset);
+  const chosenPreset = state.fxStyle === 'auto' ? autoPreset : state.fxStyle;
+  energyFx.applyPreset(chosenPreset);
+  energyFx.setIntensity(state.fxIntensity);
+  elFxVal.textContent = state.fxIntensity.toFixed(2);
+  if (elFxSelect && elFxSelect.options[0]) {
+    const label = FX_PRESETS[autoPreset]?.label || '默认';
+    elFxSelect.options[0].textContent = `自动 (${label})`;
+  }
+  const show = state.fxEnabled && state.mode === 'pbr';
+  energyFx.setEnabled(show);
+}
+
+function applyBloom() {
+  const active = state.bloomEnabled && state.mode === 'pbr';
+  bloomPass.strength = state.bloomStrength;
+  mixPass.enabled = active;
+  elBloomVal.textContent = state.bloomStrength.toFixed(2);
+}
+
+function applyMode(modeKey) {
+  state.mode = modeKey;
+  document.querySelectorAll('#seg-mode button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === modeKey);
+  });
+
+  for (const part of state.parts) {
+    if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible;
+    if (modeKey === 'pbr') {
+      part.obj.material = part.origMat;
+    } else if (modeKey === 'wire') {
+      part.obj.material = clayWireBase;
+    } else {
+      part.obj.material = clayMaterial;
+    }
+  }
+  applyBloom();
+  applyEnergyFx();
+}
+
+function applyExplode(amount) {
+  state.explode = amount;
+  elExplodeVal.textContent = Math.round(amount * 100) + '%';
+  const spread = state.modelRadius * 0.72 * amount;
+  for (const part of state.parts) {
+    // Convert world-space explosion offset cleanly into parent local space
+    const worldDelta = part.explodeDir.clone().multiplyScalar(spread);
+    if (part.obj.parent) {
+      const invQuat = new THREE.Quaternion();
+      part.obj.parent.getWorldQuaternion(invQuat).invert();
+      const parentScale = new THREE.Vector3();
+      part.obj.parent.getWorldScale(parentScale);
+      worldDelta.applyQuaternion(invQuat);
+      worldDelta.set(
+        parentScale.x ? worldDelta.x / parentScale.x : worldDelta.x,
+        parentScale.y ? worldDelta.y / parentScale.y : worldDelta.y,
+        parentScale.z ? worldDelta.z / parentScale.z : worldDelta.z
+      );
+    }
+    part.obj.position.copy(part.origPos).add(worldDelta);
+  }
+}
+
+function rebuildGrid(radius, colA, colB) {
+  floorGroup.remove(gridHelper);
+  gridHelper.geometry.dispose();
+  const span = Math.max(0.2, Math.ceil(radius * 4.5 * 10) / 10);
+  gridHelper = new THREE.GridHelper(span, 20, colA, colB);
+  gridHelper.position.y = -0.0001;
+  gridHelper.visible = state.showFloor;
+  floorGroup.add(gridHelper);
+  shadowPlane.scale.setScalar(span * 1.5);
+  shadowPlane.visible = state.showFloor;
+}
+
+// ---------------------------------------------------------------------------
+// Camera Presets
+// ---------------------------------------------------------------------------
+function positionLightsForRadius(r) {
+  const d = Math.max(0.15, r * 2.4);
+  keyLight.position.set(d * 1.1, d * 1.7, d * 1.2);
+  keyLight.shadow.camera.near = d * 0.2;
+  keyLight.shadow.camera.far = d * 6.0;
+  const s = r * 1.6;
+  keyLight.shadow.camera.left = -s;
+  keyLight.shadow.camera.right = s;
+  keyLight.shadow.camera.top = s;
+  keyLight.shadow.camera.bottom = -s;
+  keyLight.shadow.camera.updateProjectionMatrix();
+
+  fillLight.position.set(-d * 1.3, d * 0.9, d * 1.1);
+  rimLight.position.set(-d * 0.9, d * 1.4, -d * 1.5);
+}
+
+function setCameraView(view) {
+  const r = Math.max(0.03, state.modelRadius);
+  const c = state.modelCenter.clone();
+  const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * camera.aspect);
+  const limitingFov = Math.min(vFovRad, hFovRad);
+  const dist = r / Math.sin(limitingFov * 0.5) * 1.18;
+  state.baseCameraDist = dist;
+
+  camera.near = Math.max(0.0005, dist * 0.002);
+  camera.far = Math.max(20, dist * 60);
+  camera.updateProjectionMatrix();
+
+  controls.minDistance = Math.max(0.005, r * 0.14);
+  controls.maxDistance = Math.max(2.0, r * 16.0);
+
+  // Flush any residual damping momentum before snapping to preset view
+  const prevDamp = controls.enableDamping;
+  controls.enableDamping = false;
+  controls.target.copy(c);
+
+  if (view === 'hero') {
+    camera.position.set(c.x + dist * 0.72, c.y + dist * 0.26, c.z + dist * 0.64);
+  } else if (view === 'side') {
+    camera.position.set(c.x, c.y + dist * 0.09, c.z + dist * 1.18);
+  } else if (view === 'top') {
+    camera.position.set(c.x + 0.001, c.y + dist * 1.20, c.z + dist * 0.08);
+  } else if (view === 'rear') {
+    camera.position.set(c.x - dist * 0.72, c.y + dist * 0.26, c.z - dist * 0.64);
+  }
+  camera.lookAt(c);
+  controls.update();
+  controls.enableDamping = prevDamp;
+  updateZoomBadge();
+
+  document.querySelectorAll('#seg-view button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === view);
+  });
+}
+
+window.__armoryDebug = () => ({
+  cam: camera.position.toArray().map((v) => +v.toFixed(4)),
+  target: controls.target.toArray().map((v) => +v.toFixed(4)),
+  center: state.modelCenter.toArray().map((v) => +v.toFixed(4)),
+  radius: +state.modelRadius.toFixed(4),
+  modelPos: state.rootGroup?.children[0]?.position.toArray().map((v) => +v.toFixed(4))
+});
+
+function zoomByFactor(factor) {
+  const offset = camera.position.clone().sub(controls.target);
+  const curDist = offset.length();
+  const nextDist = THREE.MathUtils.clamp(curDist * factor, controls.minDistance, controls.maxDistance);
+  offset.setLength(nextDist);
+  camera.position.copy(controls.target).add(offset);
+  controls.update();
+  updateZoomBadge();
+}
+
+function updateZoomBadge() {
+  if (!elBtnZoomReset || !state.baseCameraDist) return;
+  const curDist = camera.position.distanceTo(controls.target);
+  if (curDist <= 1e-6) return;
+  const pct = Math.round((state.baseCameraDist / curDist) * 100);
+  elBtnZoomReset.textContent = `${pct}%`;
+}
+
+// ---------------------------------------------------------------------------
+// Load & Inspect GLB Model
+// ---------------------------------------------------------------------------
+function makeBloomOnlyMaterial(origMat) {
+  const convertOne = (m) => {
+    if (!m) return darkOccluderMat;
+    if (m.name === 'coated_optic_glass') return darkOccluderMat;
+    const hasEmissiveMap = Boolean(m.emissiveMap);
+    const hasEmissiveColor = Boolean(m.emissive && m.emissive.getHex() > 0);
+    if (!hasEmissiveMap && !hasEmissiveColor) {
+      return darkOccluderMat;
+    }
+    const baseCol = hasEmissiveColor ? m.emissive.clone() : new THREE.Color(0xffffff);
+    const mul = hasEmissiveMap ? 1.15 : 1.35;
+    baseCol.multiplyScalar(mul);
+    return new THREE.MeshBasicMaterial({
+      color: baseCol,
+      map: m.emissiveMap || null,
+      side: m.side ?? THREE.FrontSide
+    });
+  };
+  return Array.isArray(origMat) ? origMat.map(convertOne) : convertOne(origMat);
+}
+
+function disposeCurrentModel() {
+  if (state.mixer) {
+    state.mixer.stopAllAction();
+    state.mixer = null;
+    state.animAction = null;
+  }
+  for (const part of state.parts) {
+    if (part.bloomMat && part.bloomMat !== darkOccluderMat) {
+      const bm = Array.isArray(part.bloomMat) ? part.bloomMat : [part.bloomMat];
+      bm.forEach((m) => { if (m && m !== darkOccluderMat) m.dispose(); });
+    }
+  }
+  if (state.rootGroup) {
+    state.rootGroup.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+    });
+    scene.remove(state.rootGroup);
+    state.rootGroup = null;
+  }
+  state.parts = [];
+  state.selectedPartId = null;
+}
+
+function renderPartsList() {
+  elPartsTitle.textContent = `独立分件 (${state.parts.length})`;
+  elPartsList.innerHTML = '';
+  for (const part of state.parts) {
+    const li = document.createElement('li');
+    li.className = 'part-row' + (part.id === state.selectedPartId ? ' selected' : '') + (!part.visible ? ' dimmed' : '');
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'part-name';
+    nameSpan.textContent = part.name;
+    nameSpan.title = part.name;
+
+    const visBtn = document.createElement('button');
+    visBtn.className = 'part-vis-btn';
+    visBtn.textContent = part.visible ? '隐' : '显';
+    visBtn.title = part.visible ? '隐藏该分件' : '显示该分件';
+    visBtn.onclick = (e) => {
+      e.stopPropagation();
+      part.visible = !part.visible;
+      part.obj.visible = part.visible;
+      if (part.wireObj) part.wireObj.visible = (state.mode === 'wire') && part.visible;
+      renderPartsList();
+    };
+
+    li.onclick = () => {
+      if (state.selectedPartId === part.id) {
+        state.selectedPartId = null;
+        highlightPart(null);
+      } else {
+        state.selectedPartId = part.id;
+        highlightPart(part);
+      }
+      renderPartsList();
+    };
+
+    li.appendChild(nameSpan);
+    li.appendChild(visBtn);
+    elPartsList.appendChild(li);
+  }
+}
+
+function highlightPart(targetPart) {
+  for (const part of state.parts) {
+    const mats = Array.isArray(part.origMat) ? part.origMat : [part.origMat];
+    for (const m of mats) {
+      if (!m || !('emissive' in m)) continue;
+      if (!m.userData._baseEmissive) {
+        m.userData._baseEmissive = m.emissive.clone();
+        m.userData._baseEmissiveInt = m.emissiveIntensity ?? 1.0;
+      }
+      if (targetPart && part.id === targetPart.id) {
+        m.emissive.setHex(0xe58f3c);
+        m.emissiveIntensity = Math.max(0.55, m.userData._baseEmissiveInt);
+      } else {
+        m.emissive.copy(m.userData._baseEmissive);
+        m.emissiveIntensity = m.userData._baseEmissiveInt;
+      }
+    }
+  }
+}
+
+function updateActionButtons(asset, preserveStatus = false) {
+  elBtnF3d.disabled = !state.f3dAvailable || !asset;
+  elBtnFinder.disabled = !asset;
+  elBtnBlender.disabled = !asset || !asset.blend_path;
+
+  if (asset && asset.sculta_path) {
+    elScultaFooter.classList.remove('hidden');
+    if (!preserveStatus) {
+      elScultaStatus.className = 'sculta-status-line';
+      elScultaStatus.textContent = `已监听 ${asset.sculta_path.split('/').pop()}，保存即自动编译刷新`;
+    }
+  } else {
+    elScultaFooter.classList.add('hidden');
+  }
+}
+
+function buildFbxPbrMaterial(pbrTextures) {
+  const opts = {
+    color: 0xffffff,
+    metalness: pbrTextures.metalnessMap ? 1.0 : 0.35,
+    roughness: pbrTextures.roughnessMap ? 1.0 : 0.45
+  };
+  const loadTex = (url, isSrgb) => {
+    const t = texLoader.load(url);
+    t.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    return t;
+  };
+  if (pbrTextures.map) opts.map = loadTex(pbrTextures.map, true);
+  if (pbrTextures.metalnessMap) opts.metalnessMap = loadTex(pbrTextures.metalnessMap, false);
+  if (pbrTextures.roughnessMap) opts.roughnessMap = loadTex(pbrTextures.roughnessMap, false);
+  if (pbrTextures.normalMap) opts.normalMap = loadTex(pbrTextures.normalMap, false);
+  if (pbrTextures.aoMap) {
+    opts.aoMap = loadTex(pbrTextures.aoMap, false);
+    opts.aoMapIntensity = 0.85;
+  }
+  if (pbrTextures.emissiveMap) {
+    opts.emissive = new THREE.Color(0xffffff);
+    opts.emissiveMap = loadTex(pbrTextures.emissiveMap, true);
+    opts.emissiveIntensity = 2.6;
+  }
+  return new THREE.MeshStandardMaterial(opts);
+}
+
+function upgradeFbxMaterials(model, asset) {
+  const pbr = asset.pbr_textures || {};
+  const hasExternalPbr = Object.keys(pbr).length > 0;
+  const sharedPbrMat = hasExternalPbr ? buildFbxPbrMaterial(pbr) : null;
+
+  // Count distinct original material names so multi-material FBX models without matching single-atlas maps stay safe
+  const origNames = new Set();
+  model.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const arr = Array.isArray(obj.material) ? obj.material : [obj.material];
+    arr.forEach((m) => origNames.add(m.name || 'default'));
+  });
+
+  model.traverse((obj) => {
+    if (!obj.isMesh) return;
+    // Ensure uv2 exists for aoMap if needed
+    if (obj.geometry && obj.geometry.attributes.uv && !obj.geometry.attributes.uv1) {
+      obj.geometry.setAttribute('uv1', obj.geometry.attributes.uv);
+    }
+
+    if (sharedPbrMat && origNames.size <= 2) {
+      obj.material = sharedPbrMat;
+      return;
+    }
+
+    const upgradeOne = (m) => {
+      if (!m) return m;
+      if (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) return m;
+      const std = new THREE.MeshStandardMaterial({
+        name: m.name,
+        color: m.color ? m.color.clone() : new THREE.Color(0xcccccc),
+        map: m.map || null,
+        normalMap: m.normalMap || null,
+        emissive: m.emissive ? m.emissive.clone() : new THREE.Color(0x000000),
+        emissiveMap: m.emissiveMap || null,
+        emissiveIntensity: m.emissiveMap ? 2.4 : 1.0,
+        metalness: 0.45,
+        roughness: 0.42,
+        transparent: Boolean(m.transparent),
+        opacity: m.opacity ?? 1.0
+      });
+      if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+      if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      return std;
+    };
+
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(upgradeOne);
+    } else if (obj.material) {
+      obj.material = upgradeOne(obj.material);
+    }
+  });
+}
+
+function finalizeLoadedModel(model, animations, asset, preserveCamera) {
+  disposeCurrentModel();
+
+  const wrapper = new THREE.Group();
+  wrapper.add(model);
+  wrapper.updateMatrixWorld(true);
+
+  // Normalize Blender/Autodesk FBX centimeter units (>4.0m bounding span -> scale x0.01 to meters)
+  const preBox = new THREE.Box3().setFromObject(model);
+  const preSize = new THREE.Vector3();
+  preBox.getSize(preSize);
+  const maxDim = Math.max(preSize.x, preSize.y, preSize.z);
+  if (asset.format === 'fbx' && maxDim > 4.0) {
+    model.scale.multiplyScalar(0.01);
+    wrapper.updateMatrixWorld(true);
+  }
+
+  if (asset.format === 'fbx') {
+    upgradeFbxMaterials(model, asset);
+  }
+
+  const rawBox = new THREE.Box3().setFromObject(model);
+  const rawSize = new THREE.Vector3();
+  const rawCenter = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  rawBox.getCenter(rawCenter);
+
+  // Center horizontally on X/Z, sit cleanly on Y=0
+  model.position.x -= rawCenter.x;
+  model.position.z -= rawCenter.z;
+  model.position.y -= rawBox.min.y;
+  wrapper.updateMatrixWorld(true);
+
+  const finalBox = new THREE.Box3().setFromObject(wrapper);
+  const sphere = new THREE.Sphere();
+  finalBox.getBoundingSphere(sphere);
+  state.modelRadius = Math.max(0.02, sphere.radius);
+  state.modelCenter.copy(sphere.center);
+
+  // Inspect meshes, tune glass/emissives, build explosion vectors & wireframes
+  let totalTris = 0;
+  let idx = 0;
+  const modelCenterWorld = sphere.center.clone();
+
+  model.traverse((obj) => {
+    if (!obj.isMesh) return;
+    idx++;
+    if (obj.geometry.index) {
+      totalTris += obj.geometry.index.count / 3;
+    } else if (obj.geometry.attributes.position) {
+      totalTris += obj.geometry.attributes.position.count / 3;
+    }
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+
+    if (obj.material && obj.material.name === 'coated_optic_glass') {
+      obj.material = new THREE.MeshPhysicalMaterial({
+        color: 0x6ba8d6,
+        metalness: 0.05,
+        roughness: 0.06,
+        transmission: 0.80,
+        ior: 1.5,
+        thickness: 0.003,
+        transparent: true,
+        opacity: 0.42
+      });
+      obj.castShadow = false;
+    } else if (obj.material && (obj.material.name === 'reticle_cyan' || obj.material.name === 'reticle_red')) {
+      obj.material.emissiveIntensity = 3.2;
+      obj.castShadow = false;
+    } else if (obj.material) {
+      // Gentle anti-glare protection on ultra-glossy metals while keeping true HDR emissives vivid
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if ('envMapIntensity' in m) {
+          m.envMapIntensity = 0.80;
+        }
+        if ('clearcoat' in m && m.clearcoat > 0.20) {
+          m.clearcoat = 0.20;
+          if ('clearcoatRoughness' in m && m.clearcoatRoughness < 0.28) {
+            m.clearcoatRoughness = 0.28;
+          }
+        }
+        if (m.emissiveMap || (m.emissive && m.emissive.getHex() > 0)) {
+          if ((m.emissiveIntensity ?? 1.0) > 1.8) {
+            m.emissiveIntensity = 1.8;
+          } else if ((m.emissiveIntensity ?? 1.0) < 1.3) {
+            m.emissiveIntensity = 1.45;
+          }
+        }
+      }
+    }
+
+    const pBox = new THREE.Box3().setFromObject(obj);
+    const pCenter = new THREE.Vector3();
+    pBox.getCenter(pCenter);
+    const dir = pCenter.sub(modelCenterWorld);
+    if (dir.lengthSq() < 1e-8) {
+      dir.set(0, 1, 0);
+    } else {
+      dir.normalize();
+    }
+
+    const wfGeo = new THREE.WireframeGeometry(obj.geometry);
+    const wfMat = new THREE.LineBasicMaterial({ color: 0x1b2432, transparent: true, opacity: 0.72 });
+    const wf = new THREE.LineSegments(wfGeo, wfMat);
+    wf.visible = (state.mode === 'wire');
+    obj.add(wf);
+
+    state.parts.push({
+      id: `${idx}_${obj.name || 'part'}`,
+      name: obj.name || `Part_${idx}`,
+      obj,
+      origPos: obj.position.clone(),
+      explodeDir: dir,
+      origMat: obj.material,
+      bloomMat: makeBloomOnlyMaterial(obj.material),
+      wireObj: wf,
+      visible: true
+    });
+  });
+
+  state.rootGroup = wrapper;
+  scene.add(wrapper);
+
+  // Animations
+  if (animations && animations.length > 0) {
+    state.mixer = new THREE.AnimationMixer(model);
+    const clip = animations[0];
+    state.animDuration = clip.duration;
+    state.animAction = state.mixer.clipAction(clip);
+    state.animAction.play();
+    state.animPlaying = true;
+    elAnimBlock.classList.remove('hidden');
+    elAnimToggle.textContent = '暂停';
+  } else {
+    elAnimBlock.classList.add('hidden');
+    state.animPlaying = false;
+  }
+
+  positionLightsForRadius(state.modelRadius);
+  const envP = ENV_PRESETS[state.env] || ENV_PRESETS.armory;
+  rebuildGrid(state.modelRadius, envP.gridA, envP.gridB);
+
+  if (!preserveCamera) {
+    setCameraView('hero');
+  }
+
+  // Bind dynamic energy arc system for every asset with its dedicated preset
+  const detectedFx = detectWeaponPreset(asset);
+  energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
+
+  applyMode(state.mode);
+  applyExplode(state.explode);
+  renderPartsList();
+
+  const mmX = (rawSize.x * 1000).toFixed(1);
+  const mmY = (rawSize.y * 1000).toFixed(1);
+  const mmZ = (rawSize.z * 1000).toFixed(1);
+  const fmtLabel = (asset.format || 'glb').toUpperCase();
+  elActiveMeta.textContent = `${asset.name}  ·  ${fmtLabel}  ·  ${mmX} × ${mmZ} × ${mmY} mm  ·  ${Math.round(totalTris).toLocaleString()} 三角面  ·  ${state.parts.length} 分件`;
+
+  elLoading.classList.remove('visible');
+  document.body.dataset.ready = 'true';
+}
+
+function loadAsset(asset, opts = {}) {
+  const { preserveCamera = false, cacheBustUrl = null } = opts;
+  state.activeAsset = asset;
+  updateActionButtons(asset, preserveCamera);
+
+  document.querySelectorAll('.asset-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.id === asset.id);
+  });
+
+  if (!preserveCamera) {
+    elLoading.textContent = `正在加载 ${asset.name}...`;
+    elLoading.classList.add('visible');
+  }
+  document.body.dataset.ready = 'false';
+
+  const baseUrl = cacheBustUrl || (state.publicStatic ? (asset.model_url || asset.glb_url) : `${asset.model_url || asset.glb_url}?t=${Date.now()}`);
+  const onProgress = (xhr) => {
+    if (!preserveCamera && xhr && xhr.lengthComputable && xhr.total > 0) {
+      const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+      elLoading.textContent = `正在加载 ${asset.name} · ${pct}%`;
+    }
+  };
+  const onError = (err) => {
+    console.error('Model load failed:', err);
+    elLoading.classList.remove('visible');
+    showToast(`模型加载失败：${err.message || err}`);
+    document.body.dataset.ready = 'error';
+  };
+
+  // Sync URL query param quietly for easy sharing without polluting history
+  if (!asset.id.startsWith('local_') && window.history && window.history.replaceState) {
+    const u = new URL(window.location.href);
+    u.searchParams.set('asset', asset.filename || asset.id);
+    window.history.replaceState(null, '', u.toString());
+  }
+
+  if (asset.format === 'fbx') {
+    if (asset.resource_base_url) {
+      fbxLoader.setResourcePath(asset.resource_base_url);
+    }
+    fbxLoader.load(
+      baseUrl,
+      (fbxObj) => finalizeLoadedModel(fbxObj, fbxObj.animations || [], asset, preserveCamera),
+      onProgress,
+      onError
+    );
+  } else {
+    gltfLoader.load(
+      baseUrl,
+      (gltf) => finalizeLoadedModel(gltf.scene, gltf.animations || [], asset, preserveCamera),
+      onProgress,
+      onError
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Populate Directory & Wire SSE Hot-Reload
+// ---------------------------------------------------------------------------
+function buildDirectory(assets) {
+  elAssetDir.innerHTML = '';
+  const filtered = state.formatFilter === 'all'
+    ? assets
+    : assets.filter((a) => a.format === state.formatFilter);
+
+  const byGroup = new Map();
+  for (const a of filtered) {
+    if (!byGroup.has(a.group)) byGroup.set(a.group, []);
+    byGroup.get(a.group).push(a);
+  }
+
+  for (const [groupName, items] of byGroup.entries()) {
+    const h = document.createElement('div');
+    h.className = 'group-heading';
+    h.textContent = groupName;
+    elAssetDir.appendChild(h);
+
+    const ul = document.createElement('ul');
+    ul.className = 'asset-list';
+
+    for (const item of items) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.className = 'asset-item' + (state.activeAsset && state.activeAsset.id === item.id ? ' active' : '');
+      btn.dataset.id = item.id;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'asset-name';
+      nameEl.textContent = item.name;
+
+      const subEl = document.createElement('span');
+      subEl.className = 'asset-sub tabular';
+      const fmt = (item.format || 'glb').toUpperCase();
+      const partsNote = item.meta.meshes ? ` · ${item.meta.meshes} 件` : '';
+      let suffix = '';
+      if (item.sculta_path) suffix = ' · 热重载';
+      else if (item.format === 'fbx' && item.pbr_textures && Object.keys(item.pbr_textures).length > 0) suffix = ' · 4K 贴图';
+      else if (item.meta.has_emissive) suffix = ' · 自发光';
+      subEl.textContent = `${fmt} · ${formatBytes(item.size_bytes)}${partsNote}${suffix}`;
+
+      btn.appendChild(nameEl);
+      btn.appendChild(subEl);
+      btn.onclick = () => {
+        elExplode.value = '0';
+        state.explode = 0;
+        elExplodeVal.textContent = '0%';
+        closeMobileDrawers();
+        loadAsset(item);
+      };
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+    elAssetDir.appendChild(ul);
+  }
+}
+
+async function initApp() {
+  let data = null;
+  try {
+    const staticRes = await fetch('./manifest.json', { cache: 'no-cache' });
+    if (staticRes.ok) {
+      const ct = staticRes.headers.get('content-type') || '';
+      if (ct.includes('json')) {
+        data = await staticRes.json();
+        if (data && data.mode === 'public_static') {
+          state.publicStatic = true;
+        }
+      }
+    }
+  } catch (_) {
+    // Fallback to local backend API
+  }
+
+  if (!state.publicStatic) {
+    const res = await fetch('/api/assets');
+    data = await res.json();
+  } else {
+    document.body.classList.add('public-mode');
+    if (elLibraryTitle) elLibraryTitle.textContent = '武器展馆';
+  }
+
+  state.assets = (data && data.assets) || [];
+  state.f3dAvailable = Boolean(data && data.f3d_available);
+  buildDirectory(state.assets);
+
+  // Allow URL query ?asset=<substring>&env=<env>&explode=<0..1>&mode=<mode>
+  const q = new URLSearchParams(location.search);
+  const wantAsset = q.get('asset');
+  const wantEnv = q.get('env');
+  const wantMode = q.get('mode');
+  const wantExplode = q.get('explode');
+
+  if (wantEnv && ENV_PRESETS[wantEnv]) applyEnv(wantEnv);
+  else applyEnv('armory');
+
+  if (wantMode && ['pbr', 'wire', 'clay'].includes(wantMode)) {
+    state.mode = wantMode;
+  }
+  if (wantExplode !== null) {
+    const ev = Math.max(0, Math.min(1, parseFloat(wantExplode) || 0));
+    state.explode = ev;
+    elExplode.value = String(ev);
+    elExplodeVal.textContent = Math.round(ev * 100) + '%';
+  }
+
+  let initial = state.assets.find((a) => a.id.toLowerCase().includes('thor')) || state.assets[0];
+  if (wantAsset) {
+    const match = state.assets.find((a) =>
+      a.id.toLowerCase().includes(wantAsset.toLowerCase()) ||
+      (a.filename || '').toLowerCase().includes(wantAsset.toLowerCase()) ||
+      a.name.toLowerCase().includes(wantAsset.toLowerCase())
+    );
+    if (match) initial = match;
+  }
+  if (initial) {
+    loadAsset(initial);
+  }
+
+  // Subscribe to Sculta hot-reload SSE only in local server mode
+  if (!state.publicStatic) {
+    const es = new EventSource('/api/events');
+    es.addEventListener('sculta_rebuilt', (ev) => {
+      const info = JSON.parse(ev.data);
+      if (info.ok) {
+        const msg = `热重载完成 · ${info.elapsed_ms} ms · ${info.parts_count} 分件 · ${info.watertight ? '水密正常' : '非流形警告'}`;
+        if (state.activeAsset && state.activeAsset.glb_path === info.glb_path) {
+          elScultaStatus.className = 'sculta-status-line ok tabular';
+          elScultaStatus.textContent = msg;
+          loadAsset(state.activeAsset, { preserveCamera: true, cacheBustUrl: info.glb_url });
+        }
+        showToast(msg);
+      } else {
+        const errMsg = `编译出错：${info.error}`;
+        if (state.activeAsset && state.activeAsset.sculta_path === info.sculta_path) {
+          elScultaStatus.className = 'sculta-status-line err';
+          elScultaStatus.textContent = errMsg;
+        }
+        showToast(errMsg);
+      }
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// UI Event Bindings
+// ---------------------------------------------------------------------------
+document.querySelectorAll('#seg-fmt button').forEach((btn) => {
+  btn.onclick = () => {
+    state.formatFilter = btn.dataset.fmt;
+    document.querySelectorAll('#seg-fmt button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.fmt === state.formatFilter);
+    });
+    buildDirectory(state.assets);
+  };
+});
+
+document.querySelectorAll('#seg-mode button').forEach((btn) => {
+  btn.onclick = () => applyMode(btn.dataset.mode);
+});
+
+// Drag-and-drop any local .glb or .fbx file straight onto the 3D canvas
+window.addEventListener('dragover', (e) => {
+  e.preventDefault();
+});
+
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  if (ext !== 'glb' && ext !== 'gltf' && ext !== 'fbx') {
+    showToast('仅支持拖入 .glb / .gltf / .fbx 文件');
+    return;
+  }
+  const blobUrl = URL.createObjectURL(file);
+  const droppedAsset = {
+    id: `local_${file.name}_${Date.now()}`,
+    name: file.name,
+    filename: file.name,
+    format: ext === 'fbx' ? 'fbx' : 'glb',
+    model_url: blobUrl,
+    glb_url: blobUrl,
+    model_path: null,
+    glb_path: null,
+    blend_path: null,
+    sculta_path: null,
+    pbr_textures: {},
+    meta: {}
+  };
+  elExplode.value = '0';
+  state.explode = 0;
+  elExplodeVal.textContent = '0%';
+  loadAsset(droppedAsset, { cacheBustUrl: blobUrl });
+  showToast(`已载入本地文件：${file.name}`);
+});
+
+document.querySelectorAll('#seg-env button').forEach((btn) => {
+  btn.onclick = () => applyEnv(btn.dataset.env);
+});
+
+document.querySelectorAll('#seg-view button').forEach((btn) => {
+  btn.onclick = () => setCameraView(btn.dataset.view);
+});
+
+elBloomToggle.onchange = () => {
+  state.bloomEnabled = elBloomToggle.checked;
+  applyBloom();
+  applyEnergyFx();
+};
+
+elBloomStrength.oninput = () => {
+  state.bloomStrength = parseFloat(elBloomStrength.value);
+  applyBloom();
+  applyEnergyFx();
+};
+
+elExposure.oninput = () => {
+  state.exposure = parseFloat(elExposure.value);
+  renderer.toneMappingExposure = state.exposure;
+  elExposureVal.textContent = state.exposure.toFixed(2);
+};
+
+elFxToggle.onchange = () => {
+  state.fxEnabled = elFxToggle.checked;
+  applyEnergyFx();
+};
+
+elFxSelect.onchange = () => {
+  state.fxStyle = elFxSelect.value;
+  if (state.fxStyle !== 'auto' && !state.fxEnabled) {
+    state.fxEnabled = true;
+    elFxToggle.checked = true;
+  }
+  applyEnergyFx();
+};
+
+elFxSlider.oninput = () => {
+  state.fxIntensity = parseFloat(elFxSlider.value);
+  applyEnergyFx();
+};
+
+elExplode.oninput = () => {
+  applyExplode(parseFloat(elExplode.value));
+};
+
+elAutoRotate.onchange = () => {
+  controls.autoRotate = elAutoRotate.checked;
+};
+
+elFloorToggle.onchange = () => {
+  state.showFloor = elFloorToggle.checked;
+  gridHelper.visible = state.showFloor;
+  shadowPlane.visible = state.showFloor;
+};
+
+elAnimToggle.onclick = () => {
+  if (!state.animAction) return;
+  state.animPlaying = !state.animPlaying;
+  state.animAction.paused = !state.animPlaying;
+  elAnimToggle.textContent = state.animPlaying ? '暂停' : '播放';
+};
+
+elAnimScrub.oninput = () => {
+  if (!state.animAction || !state.animDuration) return;
+  state.animAction.time = parseFloat(elAnimScrub.value) * state.animDuration;
+  state.mixer.update(0);
+};
+
+function closeMobileDrawers() {
+  document.body.classList.remove('mobile-left-open', 'mobile-right-open');
+}
+
+elBtnMobileModels.onclick = () => {
+  const wasOpen = document.body.classList.contains('mobile-left-open');
+  closeMobileDrawers();
+  if (!wasOpen) document.body.classList.add('mobile-left-open');
+};
+
+elBtnMobileControls.onclick = () => {
+  const wasOpen = document.body.classList.contains('mobile-right-open');
+  closeMobileDrawers();
+  if (!wasOpen) document.body.classList.add('mobile-right-open');
+};
+
+// Tap on 3D canvas dismisses open mobile drawers
+elCanvas.addEventListener('pointerdown', () => {
+  if (window.innerWidth <= 900) closeMobileDrawers();
+});
+
+if (elBtnShare) {
+  elBtnShare.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast('已复制当前模型展示链接');
+    } catch (_) {
+      showToast('请直接复制浏览器地址栏链接');
+    }
+  };
+}
+
+elBtnTogglePanels.onclick = () => {
+  document.body.classList.toggle('panels-hidden');
+  elBtnTogglePanels.textContent = document.body.classList.contains('panels-hidden') ? '显示面板' : '纯净视图';
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'h' || e.key === 'H') elBtnTogglePanels.click();
+  if (e.key === 'r' || e.key === 'R') setCameraView('hero');
+  if (e.key === 'w' || e.key === 'W') applyMode(state.mode === 'wire' ? 'pbr' : 'wire');
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomByFactor(0.80); }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomByFactor(1.25); }
+});
+
+elBtnZoomIn.onclick = () => zoomByFactor(0.78);
+elBtnZoomOut.onclick = () => zoomByFactor(1.28);
+elBtnZoomReset.onclick = () => setCameraView('hero');
+
+// Native macOS Safari trackpad pinch-to-zoom (gesturestart / gesturechange)
+let _gestureLastScale = 1.0;
+elCanvas.addEventListener('gesturestart', (e) => {
+  e.preventDefault();
+  _gestureLastScale = e.scale || 1.0;
+}, { passive: false });
+
+elCanvas.addEventListener('gesturechange', (e) => {
+  e.preventDefault();
+  const cur = e.scale || 1.0;
+  if (_gestureLastScale > 0 && cur > 0) {
+    const ratio = _gestureLastScale / cur;
+    zoomByFactor(ratio);
+    _gestureLastScale = cur;
+  }
+}, { passive: false });
+
+elCanvas.addEventListener('gestureend', (e) => {
+  e.preventDefault();
+  _gestureLastScale = 1.0;
+}, { passive: false });
+
+// Keep live zoom percentage synced when wheel-zooming
+controls.addEventListener('change', updateZoomBadge);
+
+async function runAction(action, path) {
+  const res = await fetch('/api/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, path })
+  });
+  const data = await res.json();
+  showToast(data.ok ? data.message : (data.error || '操作失败'));
+}
+
+elBtnF3d.onclick = () => state.activeAsset && runAction('open_f3d', state.activeAsset.glb_path);
+elBtnFinder.onclick = () => state.activeAsset && runAction('reveal_finder', state.activeAsset.glb_path);
+elBtnBlender.onclick = () => state.activeAsset && state.activeAsset.blend_path && runAction('open_blender', state.activeAsset.blend_path);
+
+elBtnRebuild.onclick = async () => {
+  if (!state.activeAsset || !state.activeAsset.sculta_path) return;
+  elBtnRebuild.disabled = true;
+  elScultaStatus.className = 'sculta-status-line';
+  elScultaStatus.textContent = '正在重新编译...';
+  try {
+    await fetch('/api/rebuild', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sculta_path: state.activeAsset.sculta_path })
+    });
+  } finally {
+    elBtnRebuild.disabled = false;
+  }
+};
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  bloomComposer.setSize(w, h);
+  finalComposer.setSize(w, h);
+  bloomPass.setSize(w, h);
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if (state.mixer && state.animPlaying) {
+    state.mixer.update(dt);
+    if (state.animDuration > 0 && state.animAction) {
+      elAnimScrub.value = String((state.animAction.time % state.animDuration) / state.animDuration);
+    }
+  }
+  controls.update();
+  energyFx.update(dt, camera);
+
+  if (state.bloomEnabled && state.mode === 'pbr') {
+    // Pass 1: Pure Emissive + Energy FX Selective Bloom (metal surfaces 100% masked to black -> mathematically zero glare)
+    const savedBg = scene.background;
+    const savedFloor = floorGroup.visible;
+    scene.background = pureBlackBg;
+    floorGroup.visible = false;
+    for (const part of state.parts) {
+      part.obj.material = part.bloomMat;
+    }
+
+    bloomComposer.render();
+
+    // Restore full PBR materials & background for Pass 2
+    scene.background = savedBg;
+    floorGroup.visible = savedFloor;
+    for (const part of state.parts) {
+      part.obj.material = part.origMat;
+    }
+    mixPass.enabled = true;
+  } else {
+    mixPass.enabled = false;
+  }
+
+  finalComposer.render();
+}
+
+// Sync default slider displays & auto-collapse panels on narrow viewports
+renderer.toneMappingExposure = state.exposure;
+elBloomStrength.value = String(state.bloomStrength);
+elExposure.value = String(state.exposure);
+elExposureVal.textContent = state.exposure.toFixed(2);
+
+function syncResponsivePanels() {
+  if (window.innerWidth <= 900) {
+    closeMobileDrawers();
+  }
+}
+syncResponsivePanels();
+window.addEventListener('resize', () => {
+  if (window.innerWidth <= 900) {
+    closeMobileDrawers();
+  }
+});
+
+applyBloom();
+animate();
+initApp();
