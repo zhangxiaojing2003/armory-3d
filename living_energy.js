@@ -533,6 +533,7 @@ export class LivingWeaponEnergy {
         this.thorReactorDisc.position.set(c.x, c.y, box.max.z + 0.0007);
         this.thorReactorDisc.scale.setScalar(rad / 0.0155);
         this.thorReactorDisc.visible = true;
+        this.sharedUniforms.uReactorRel.value.copy(c).sub(this.sharedUniforms.uLivingCenter.value);
       }
     } else if (this.presetKey === 'modao') {
       // V5.5 authentic per-shard luminescence ("每个碎片发光撑起来，不要外包假光罩/飘带"):
@@ -560,8 +561,8 @@ export class LivingWeaponEnergy {
         const sz = new THREE.Vector3();
         sightBox.getCenter(c);
         sightBox.getSize(sz);
-        // Sight optical window sits in upper-front aperture of the golden A-frame housing
-        this.dragonSightReticle.position.set(sightBox.min.x + sz.x * 0.22, sightBox.min.y + sz.y * 0.72, c.z);
+        // Sight optical window sits centered in the golden A-frame aperture
+        this.dragonSightReticle.position.set(sightBox.min.x + sz.x * 0.30, sightBox.min.y + sz.y * 0.64, c.z);
         this.dragonSightReticle.visible = true;
       }
     } else if (this.presetKey === 'lucia') {

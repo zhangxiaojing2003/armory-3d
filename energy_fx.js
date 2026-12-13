@@ -196,6 +196,8 @@ export class WeaponEnergyFX {
     this.intensity = 1.0;
     this.animBoost = 0.0; // Driven by inspect timeline (e.g. shatter peak / flame surge / halo expand)
     this.modaoState = null; // Synced with GN_Modao_Shatter curved whip arc parameters
+    this.thorState = null;  // Synced with M4A1-Thor 3-way cryogenic vent plumes
+    this.luciaState = null; // Synced with Lucia DawnFeather golden plasma slash arc wave
 
     this.parts = [];
     this.modelRadius = 0.5;
@@ -214,6 +216,12 @@ export class WeaponEnergyFX {
       [0.0, 'rgba(175,90,255,0.55)'],
       [0.4, 'rgba(120,38,225,0.32)'],
       [0.75, 'rgba(60,18,140,0.10)'],
+      [1.0, 'rgba(0,0,0,0.0)']
+    ]);
+    this.cryoTex = makeRadialSprite([
+      [0.0, 'rgba(225,244,255,0.52)'],
+      [0.35, 'rgba(155,215,255,0.30)'],
+      [0.72, 'rgba(85,165,245,0.09)'],
       [1.0, 'rgba(0,0,0,0.0)']
     ]);
     this.flameTex = makeFlameTexture();
@@ -278,6 +286,102 @@ export class WeaponEnergyFX {
     const pts = new THREE.Points(this.thorSparkGeo, this.thorSparkMat);
     pts.frustumCulled = false;
     this.thorGroup.add(pts);
+
+    // 3-Way Swept Volumetric Cryogenic Steam Jet Plumes (smooth flowing GLSL frost mist, zero bead dots!)
+    // Matches M4A1-Thor v5_anim_v2_storyboard F049 (magwell hiss), F084 (3-way swept vents), F096 (chamber + muzzle plume)
+    this.thorCryoGroup = new THREE.Group();
+    this.thorCryoGroup.visible = false;
+    this.thorGroup.add(this.thorCryoGroup);
+
+    const makeCryoPlumeMat = () => new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPower: { value: 0 },
+        uSeed: { value: 0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uPower;
+        uniform float uSeed;
+        varying vec2 vUv;
+
+        float cryoNoise(vec2 p) {
+          float n = sin(p.x * 5.2 + p.y * 2.7) * 0.5 + 0.5;
+          float n2 = sin(p.x * 11.4 - p.y * 7.8 + 1.7) * 0.5 + 0.5;
+          float n3 = sin(p.x * 21.0 + p.y * 15.3 - 0.9) * 0.5 + 0.5;
+          return n * 0.52 + n2 * 0.32 + n3 * 0.16;
+        }
+
+        void main() {
+          if (uPower <= 0.01) discard;
+          // vUv.y = 0 at vent nozzle, 1 at trailing wispy tip; vUv.x = 0..1 across width
+          float along = vUv.y;
+          // Plume expands softly as cold gas bills outward from narrow nozzle to wide wispy cloud
+          float halfW = mix(0.18, 0.50, pow(along, 0.65));
+          float lat = abs(vUv.x - 0.5) / max(0.05, halfW);
+          if (lat > 1.0) discard;
+
+          float radialMask = pow(1.0 - lat * lat, 1.75);
+          float lengthMask = smoothstep(0.0, 0.12, along) * pow(1.0 - along, 1.15);
+
+          // Fast scrolling turbulent vapor wisps moving outward along +Y (nozzle -> tail)
+          vec2 flowUv = vec2((vUv.x - 0.5) * 3.2, along * 3.4 - uTime * 3.8 + uSeed);
+          float wisp1 = cryoNoise(flowUv);
+          float wisp2 = cryoNoise(flowUv * 1.9 + vec2(uSeed * 2.1, -uTime * 2.4));
+          float cloud = mix(0.42, 1.15, wisp1 * 0.65 + wisp2 * 0.35);
+
+          // Crisp frosty-white nozzle core fading to icy electric-blue trailing mist
+          float coreHot = exp(-pow(along / 0.28, 2.0)) * (1.0 - lat);
+          vec3 iceMist = vec3(0.45, 0.78, 1.00);
+          vec3 frostWhite = vec3(0.92, 0.98, 1.00);
+          vec3 col = mix(iceMist, frostWhite, clamp(coreHot * 0.75 + wisp1 * 0.45, 0.0, 1.0));
+
+          float alpha = clamp(radialMask * lengthMask * cloud * uPower * 0.62, 0.0, 0.78);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 0.92, alpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+
+    // Helper: create a 3-sheet crossed volumetric plume whose local +Y points along jet direction
+    const buildCryoJet = (length, width, seed) => {
+      const grp = new THREE.Group();
+      const mat = makeCryoPlumeMat();
+      mat.uniforms.uSeed.value = seed;
+      for (let k = 0; k < 3; k++) {
+        const geo = new THREE.PlaneGeometry(width, length, 1, 6);
+        geo.translate(0, length * 0.5, 0);
+        const m = new THREE.Mesh(geo, mat);
+        m.rotation.y = (k * Math.PI) / 3;
+        m.frustumCulled = false;
+        grp.add(m);
+      }
+      this.thorCryoGroup.add(grp);
+      return { grp, mat, baseLen: length };
+    };
+
+    // 5 exact cryogenic exhaust jets matching M4A1-Thor V5 storyboard:
+    //  0: Left receiver swept vent (back-up-left)   1: Right receiver swept vent (back-up-right)
+    //  2: Magwell lower hiss (down-back)            3: Right open-bolt chamber blast (-Z outward)
+    //  4: Front suppressor muzzle plume (-X forward-up)
+    this.thorCryoJets = {
+      ventL:   buildCryoJet(0.18, 0.075, 1.1),
+      ventR:   buildCryoJet(0.18, 0.075, 3.7),
+      magwell: buildCryoJet(0.12, 0.072, 6.3),
+      chamber: buildCryoJet(0.14, 0.068, 9.5),
+      muzzle:  buildCryoJet(0.19, 0.064, 12.8)
+    };
   }
 
   // ===== 2. MODAO QIANREN: Arc-Synced Micro Violet Starlight Sparks & Subtle Shadow Qi Motes =====
@@ -462,6 +566,74 @@ export class WeaponEnergyFX {
     const dust = new THREE.Points(this.luciaDustGeo, this.luciaDustMat);
     dust.frustumCulled = false;
     this.luciaGroup.add(dust);
+
+    // DawnFeather Golden Plasma Crescent Slash Wave (matches Lucia v10_showcase_contact_sheet Panel 2!)
+    this.luciaSlashMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPower: { value: 0 },
+        uIntensity: { value: 1.0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uPower;
+        uniform float uIntensity;
+        varying vec2 vUv;
+        void main() {
+          if (uPower <= 0.01) discard;
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.35) discard;
+          // Forward-sweeping crescent oriented toward -X (left in UV space: p.x < 0)
+          float ang = atan(p.y, -p.x);
+          float arcMask = smoothstep(2.05, 0.55, abs(ang));
+          // Tapered sharp crescent ring thickness: thick at leading -X apex, razor-thin at tips
+          float outerR = 0.92;
+          float innerR = mix(0.60, 0.90, clamp(abs(ang) / 1.95, 0.0, 1.0));
+          float bladeMask = smoothstep(innerR - 0.06, innerR + 0.08, r) * smoothstep(outerR + 0.04, outerR - 0.05, r);
+          float rimHot = exp(-pow((r - outerR + 0.04) / 0.055, 2.0));
+          float flow = 0.78 + 0.28 * sin(ang * 6.0 - uTime * 9.0 + r * 12.0);
+          float e = (bladeMask * 0.85 + rimHot * 1.15) * arcMask * flow * uPower;
+          if (e < 0.02) discard;
+          vec3 amber = vec3(1.0, 0.56, 0.08);
+          vec3 sunCore = vec3(1.0, 0.95, 0.74);
+          vec3 col = mix(amber, sunCore, clamp(rimHot * 0.85 + bladeMask * 0.3, 0.0, 1.0));
+          gl_FragColor = vec4(col * 1.42, clamp(e * 0.88 * uIntensity, 0.0, 0.95));
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    this.luciaSlashArc = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), this.luciaSlashMat);
+    this.luciaSlashArc.rotation.x = -Math.PI / 2; // Lies cleanly in horizontal XZ plane around underbarrel blade!
+    this.luciaSlashArc.frustumCulled = false;
+    this.luciaSlashArc.visible = false;
+    this.luciaGroup.add(this.luciaSlashArc);
+
+    // Subtle Rotating Golden Astrolabe Showcase Floor Rings (matches Lucia v10_showcase_contact_sheet Panels 2 & 9!)
+    this.luciaFloorGroup = new THREE.Group();
+    this.luciaFloorMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xf59e0b).multiplyScalar(1.15),
+      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    const fRingA = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.468, 96), this.luciaFloorMat);
+    const fRingB = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.326, 72, 1, 0, Math.PI * 1.65), this.luciaFloorMat);
+    const fRingC = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.585, 96, 1, 0, Math.PI * 1.2), this.luciaFloorMat);
+    fRingA.rotation.x = -Math.PI / 2;
+    fRingB.rotation.x = -Math.PI / 2;
+    fRingC.rotation.x = -Math.PI / 2;
+    this.luciaFloorRings = [fRingA, fRingB, fRingC];
+    this.luciaFloorGroup.add(fRingA, fRingB, fRingC);
+    this.luciaGroup.add(this.luciaFloorGroup);
   }
 
   // ===== 5. TACTICAL OPTIC / GENERIC: Laser Sight Beam + Holographic Scan Frame =====
@@ -556,6 +728,14 @@ export class WeaponEnergyFX {
 
   setModaoState(st) {
     this.modaoState = st || null;
+  }
+
+  setThorState(st) {
+    this.thorState = st || null;
+  }
+
+  setLuciaState(st) {
+    this.luciaState = st || null;
   }
 
   setEnabled(flag) {
@@ -715,6 +895,52 @@ export class WeaponEnergyFX {
         }
       }
       this.thorSparkGeo.attributes.position.needsUpdate = true;
+    }
+
+    // Update 3-Way Swept Volumetric Cryogenic Steam Plumes (smooth flowing frost vapor, zero dots!)
+    const st = this.thorState;
+    const seamHiss = st ? st.seamHiss : 0;
+    const ventJets = st ? st.ventJets : 0;
+    const muzzlePlume = st ? st.muzzlePlume : 0;
+    const maxCryo = Math.max(seamHiss, ventJets, muzzlePlume);
+
+    if (maxCryo > 0.015) {
+      this.thorCryoGroup.visible = true;
+      const t = this._reducedMotion ? 0 : this._time;
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const orientJet = (jet, origin, dirVec, power) => {
+        if (power <= 0.015) {
+          jet.grp.visible = false;
+          jet.mat.uniforms.uPower.value = 0;
+          return;
+        }
+        jet.grp.visible = true;
+        jet.grp.position.copy(origin);
+        const dir = dirVec.clone().normalize();
+        jet.grp.quaternion.setFromUnitVectors(upAxis, dir);
+        const lenScale = (0.58 + 0.55 * power) * (0.85 + 0.25 * this.intensity);
+        const widScale = (0.72 + 0.36 * power) * (0.85 + 0.20 * this.intensity);
+        jet.grp.scale.set(widScale, lenScale, widScale);
+        jet.mat.uniforms.uTime.value = t;
+        jet.mat.uniforms.uPower.value = power * THREE.MathUtils.clamp(0.75 + 0.3 * this.intensity, 0.5, 1.25);
+      };
+
+      const pRecL = this._findPartPoint(['reactor_ring', 'receiver_left'], [0.08, 0.28, 0.45]) || this.modelCenter;
+      const pRecR = this._findPartPoint(['receiver_right'], [0.05, 0.28, -0.45]) || this.modelCenter;
+      const pMag = this._findPartPoint(['magwell_red', 'receiver_left'], [-0.30, -0.42, 0.0]) || this.modelCenter;
+      const pBolt = this._findPartPoint(['chamber_bolt'], [0.05, 0.08, -0.45]) || this.modelCenter;
+      const suppBox = this._findPartBox(['suppressor']);
+      const pMuz = suppBox
+        ? new THREE.Vector3(suppBox.min.x - 0.002, (suppBox.min.y + suppBox.max.y) * 0.5, (suppBox.min.z + suppBox.max.z) * 0.5)
+        : this.modelCenter;
+
+      orientJet(this.thorCryoJets.ventL,   pRecL, new THREE.Vector3(0.82, 0.46, 0.38),  ventJets);
+      orientJet(this.thorCryoJets.ventR,   pRecR, new THREE.Vector3(0.82, 0.46, -0.38), ventJets);
+      orientJet(this.thorCryoJets.magwell, pMag,  new THREE.Vector3(0.32, -0.88, 0.18), seamHiss);
+      orientJet(this.thorCryoJets.chamber, pBolt, new THREE.Vector3(0.45, 0.34, -0.82), ventJets);
+      orientJet(this.thorCryoJets.muzzle,  pMuz,  new THREE.Vector3(-0.92, 0.34, 0.04), muzzlePlume);
+    } else {
+      this.thorCryoGroup.visible = false;
     }
   }
 
@@ -894,6 +1120,39 @@ export class WeaponEnergyFX {
       arr[i * 3 + 2] = c.z + d.oz * scaleFactor + Math.cos(t * 0.9 + i) * 0.015;
     }
     this.luciaDustGeo.attributes.position.needsUpdate = true;
+
+    // Update DawnFeather Golden Plasma Crescent Slash Wave (matches Lucia V10 Panel 2!)
+    const lSt = this.luciaState;
+    const slashPower = lSt ? lSt.slashWave : 0;
+    if (slashPower > 0.015) {
+      const bladeBox = this._findPartBox(['dawnfeather', 'launcher_ivory']) || null;
+      const slashCenter = new THREE.Vector3();
+      if (bladeBox) {
+        bladeBox.getCenter(slashCenter);
+        slashCenter.x = bladeBox.min.x + 0.095;
+        slashCenter.y = bladeBox.min.y + 0.012;
+      } else {
+        slashCenter.copy(c).add(new THREE.Vector3(-this.modelRadius * 0.55, -this.modelRadius * 0.22, 0));
+      }
+      this.luciaSlashArc.position.copy(slashCenter);
+      const sc = (0.72 + slashPower * 0.58) * scaleFactor;
+      this.luciaSlashArc.scale.set(sc * 1.18, sc * 0.92, 1);
+      this.luciaSlashArc.rotation.z = Math.sin(t * 2.2) * 0.08;
+      this.luciaSlashMat.uniforms.uTime.value = t;
+      this.luciaSlashMat.uniforms.uPower.value = slashPower;
+      this.luciaSlashMat.uniforms.uIntensity.value = this.intensity;
+      this.luciaSlashArc.visible = true;
+    } else {
+      this.luciaSlashArc.visible = false;
+    }
+
+    // Update Rotating Golden Astrolabe Showcase Floor Rings (at Y = 0.002)
+    this.luciaFloorGroup.position.set(c.x, 0.002, c.z);
+    this.luciaFloorGroup.scale.setScalar(scaleFactor);
+    this.luciaFloorRings[0].rotation.z = t * 0.22;
+    this.luciaFloorRings[1].rotation.z = -t * 0.36;
+    this.luciaFloorRings[2].rotation.z = t * 0.16;
+    this.luciaFloorMat.opacity = THREE.MathUtils.clamp((0.26 + this.animBoost * 0.22) * this.intensity, 0.10, 0.58);
   }
 
   _updateOptic(dt) {

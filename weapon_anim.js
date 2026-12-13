@@ -41,32 +41,46 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   let fxBoost = 0;
 
   if (presetKey === 'thor') {
-    // 0.00-0.36: Magazine reload pull-out & re-insert
-    // 0.36-0.66: Chamber bolt rack back & slam forward
-    // 0.66-1.00: Suppressor unscrew forward + reactor overdrive surge
-    const magPull = pulse(t, 0.03, 0.14, 0.22, 0.35);
-    const boltPull = pulse(t, 0.38, 0.48, 0.54, 0.64);
-    const suppPull = pulse(t, 0.68, 0.80, 0.88, 0.98);
-    const suppSpin = smoothstep(0.68, 0.80, t) * Math.PI * 2.5 - smoothstep(0.88, 0.98, t) * Math.PI * 2.5;
+    // 1:1 port of M4A1-Thor V5 reload & 3-way cryogenic vent showcase (`m4a1_thor_v5_reload_vfx_showcase_v2.mp4`):
+    //  0%–35%: Mag release tilt + seam cryo hiss
+    // 35%–52%: Hard mag slam upward recoil + overload electric blue arcs
+    // 52%–82%: 3-way swept cryogenic steam jets + right open-bolt chamber blast + muzzle cryo plume
+    // 82%–100%: Bolt closes & reactor returns to steady combat ready
+    const magPull = pulse(t, 0.03, 0.16, 0.30, 0.42);
+    // Sharp upward slam recoil right when the magazine locks home at t=0.42..0.52
+    const slamKick = pulse(t, 0.40, 0.44, 0.46, 0.54);
+    const boltPull = pulse(t, 0.54, 0.62, 0.72, 0.84);
 
-    if (t < 0.36) stageLabel = '战术弹匣拔插';
-    else if (t < 0.66) stageLabel = '枪机后拉抛壳';
-    else stageLabel = '消音器旋卸 · 反应堆充能';
+    const seamHiss = Math.max(pulse(t, 0.08, 0.18, 0.36, 0.48) * 0.75, pulse(t, 0.44, 0.52, 0.70, 0.82));
+    const ventJets = pulse(t, 0.46, 0.54, 0.72, 0.86);
+    const muzzlePlume = pulse(t, 0.56, 0.64, 0.74, 0.88);
+    const arcSurge = Math.max(slamKick * 0.95, ventJets * 0.85, boltPull * 0.75);
 
-    fxBoost = Math.max(boltPull * 0.5, suppPull * 0.95);
+    if (t < 0.36) stageLabel = '战术卸匣 · 弹匣井寒气泄压';
+    else if (t < 0.52) stageLabel = '重击拍匣 · 高压电弧过载';
+    else if (t < 0.84) stageLabel = '三向冷气喷射 · 枪机拉栓排压';
+    else stageLabel = '闭锁充能 · 雷神待机';
+
+    fxBoost = arcSurge;
+    const kickY = 0.011 * slamKick;
 
     for (const p of parts) {
-      if (matchName(p, ['curved_magazine', 'magazine'])) {
-        p.animOffset.set(-0.025 * magPull, -0.145 * magPull, 0);
+      if (matchName(p, ['curved_magazine'])) {
+        p.animOffset.set(-0.022 * magPull, -0.142 * magPull + kickY, 0);
         p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.18 * magPull);
       } else if (matchName(p, ['chamber_bolt'])) {
-        p.animOffset.set(0.068 * boltPull, 0, 0);
-      } else if (matchName(p, ['suppressor'])) {
-        p.animOffset.set(-0.125 * suppPull, 0, 0);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), suppSpin);
+        // Stays 100% cleanly inside the right ejection port (45 mm travel)
+        p.animOffset.set(0.045 * boltPull, kickY, 0);
+      } else {
+        // Rigid whole-rifle subtle slam kick (pure translation keeps all 21 parts 100% locked!)
+        if (kickY > 0) p.animOffset.set(0, kickY, 0);
       }
     }
-    return { stageLabel, fxBoost };
+    return {
+      stageLabel,
+      fxBoost,
+      thorState: { seamHiss, ventJets, muzzlePlume, arcSurge }
+    };
   }
 
   if (presetKey === 'modao') {
@@ -108,46 +122,47 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
         // Coaxial rotary drum cylinder axis lies along X (barrel axis)
         p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), drumAngle);
       } else if (matchName(p, ['quadbarrels_upper'])) {
-        p.animOffset.set(0.026 * Math.max(0, upperRecoil), 0, 0);
+        p.animOffset.set(0.018 * Math.max(0, upperRecoil), 0, 0);
       } else if (matchName(p, ['quadbarrels_lower'])) {
-        p.animOffset.set(0.026 * Math.max(0, -upperRecoil), 0, 0);
+        p.animOffset.set(0.018 * Math.max(0, -upperRecoil), 0, 0);
       } else if (matchName(p, ['dragonflame_launcher'])) {
-        p.animOffset.set(-0.032 * flameSurge, 0, 0);
+        // Tight rearward recoil into mounting bridge during flame jet (zero forward gap!)
+        p.animOffset.set(0.012 * flameSurge, 0, 0);
       } else if (matchName(p, ['bullpup_magazine', 'magazine'])) {
-        p.animOffset.set(0.015 * magPull, -0.115 * magPull, 0);
+        p.animOffset.set(0.010 * magPull, -0.115 * magPull, 0);
       }
     }
     return { stageLabel, fxBoost };
   }
 
   if (presetKey === 'lucia') {
-    // 0.00-0.38: Radiant Solar Drum spins 360° charging
-    // 0.38-0.78: DawnFeather Plasma Blade glides forward into combat slash stance + solar halo expands
-    // 0.78-1.00: Blade retracts & double barrels settle
-    const drumAngle = smoothstep(0.02, 0.38, t) * Math.PI * 2.0;
-    const bladeDeploy = pulse(t, 0.34, 0.48, 0.66, 0.84);
-    const wingBreath = pulse(t, 0.30, 0.50, 0.65, 0.88);
+    // 1:1 port of Lucia V10 showcase (`NZ_Future_Hurricane_Dragon_Lucia_Showcase_v10.mp4`):
+    //  0%–38%: Coaxial 10-shell SolarCore rotary drum spins 360° inside the stationary ivory/gold chevron cage
+    //          (ONLY 03d/03e/03f spin — never spin the static upper dark mounting hub 03c or outer ivory cage 03b!)
+    // 38%–76%: DawnFeather golden plasma crescent slash arc ignites & sweeps outward from the underbarrel blade
+    //          (01d stays seated so barrel muzzle rings NEVER detach from the barrels!)
+    // 76%–100%: Solar astrolabe rings & receiver SolarCore settle into radiant showcase stance
+    const drumAngle = smoothstep(0.02, 0.42, t) * Math.PI * 2.0 + smoothstep(0.42, 0.85, t) * Math.PI * 0.5;
+    const slashWave = pulse(t, 0.34, 0.48, 0.66, 0.82);
+    const haloSurge = pulse(t, 0.25, 0.48, 0.70, 0.90);
 
-    if (t < 0.38) stageLabel = '日冕弹鼓充能旋转';
-    else if (t < 0.82) stageLabel = '拂晓炎翎光刃展开';
-    else stageLabel = '誓焰羽翼收刃归位';
+    if (t < 0.36) stageLabel = '日冕十弹弹鼓充能旋转';
+    else if (t < 0.80) stageLabel = '拂晓炎翎 · 弧光斩击波';
+    else stageLabel = '明煌耀日 · 誓焰定妆';
 
-    fxBoost = Math.max(bladeDeploy, wingBreath * 0.8);
+    fxBoost = Math.max(slashWave, haloSurge * 0.75);
 
     for (const p of parts) {
-      if (matchName(p, ['drum_gold', 'drum_ivory', 'drum_dark', 'drum_shells', 'drum_solarcore'])) {
-        // Coaxial solar rotary drum axis lies along X (barrel axis)
+      if (matchName(p, ['drum_shells_silver', 'drum_shells_goldbrass', 'drum_solarcore_shellglow'])) {
+        // Exact coaxial 10-shell core centered at (Y=-0.078, Z=0.000) spinning cleanly inside stationary cage!
         p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), drumAngle);
-      } else if (matchName(p, ['plasmablade', 'dawnfeather'])) {
-        p.animOffset.set(-0.11 * bladeDeploy, -0.028 * bladeDeploy, 0);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.14 * bladeDeploy);
-      } else if (matchName(p, ['double_barrels_gold'])) {
-        p.animOffset.set(-0.022 * bladeDeploy, 0.008 * bladeDeploy, 0);
-      } else if (matchName(p, ['stock_gold_wings', 'stock_solar_crystals'])) {
-        p.animOffset.set(0.018 * wingBreath, 0.012 * wingBreath, 0);
       }
     }
-    return { stageLabel, fxBoost };
+    return {
+      stageLabel,
+      fxBoost,
+      luciaState: { slashWave, haloSurge }
+    };
   }
 
   if (presetKey === 'optic') {
@@ -166,14 +181,18 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
     fxBoost = leverOpen * 0.8;
 
     for (const p of parts) {
-      if (matchName(p, ['battery_cap', 'battery_wire_loop'])) {
-        // Forward lens & battery cap now aligned along -X (firearms standard!)
-        p.animOffset.set(-0.014 * capPull, 0, 0);
+      if (matchName(p, ['battery_cap'])) {
+        // Forward battery cap unscrews cleanly along -X (firearms standard!)
+        p.animOffset.set(-0.012 * capPull, 0, 0);
         p.animQuat.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -capSpin);
-      } else if (matchName(p, ['qd_lever'])) {
-        p.animOffset.set(0, 0, -0.006 * leverOpen);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.45 * leverOpen);
-      } else if (matchName(p, ['turret_upper', 'turret_lower'])) {
+      } else if (matchName(p, ['battery_wire_loop'])) {
+        // Tether wire translates smoothly with cap without off-axis self-tumbling
+        p.animOffset.set(-0.012 * capPull, 0, 0);
+      } else if (matchName(p, ['qd_lever_assembly'])) {
+        // Keeps hinge seated around qd_pivot_pin while swinging rear thumb lever outward toward -Z
+        p.animOffset.set(-0.001 * leverOpen, 0, -0.0032 * leverOpen);
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.34 * leverOpen);
+      } else if (matchName(p, ['turret_upper_body', 'turret_lower_body'])) {
         p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), turretSpin);
       }
     }

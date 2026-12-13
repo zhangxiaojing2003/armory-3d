@@ -417,13 +417,14 @@ function applyMode(modeKey) {
     const isTransparentDecal = Boolean(
       part.origMat && !Array.isArray(part.origMat) && part.origMat.transparent && part.origMat.name !== 'coated_optic_glass'
     );
+    const hideDecalExploded = isTransparentDecal && state.explode > 0.02;
     const isShatteredModao = Boolean(
       part.isModaoShards && modaoShatter.active &&
       (modaoShatter.lastState.shatter > 0.005 || modaoShatter.lastState.hoverTremble > 0.005)
     );
     if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible && !isTransparentDecal && !isShatteredModao;
     if (modeKey === 'pbr') {
-      part.obj.visible = part.visible;
+      part.obj.visible = part.visible && !hideDecalExploded;
       part.obj.material = part.origMat;
     } else if (modeKey === 'wire') {
       part.obj.visible = part.visible && !isTransparentDecal;
@@ -520,6 +521,15 @@ function syncDragProxyToSelectedPart() {
 function applyExplode(amount) {
   state.explode = amount;
   elExplodeVal.textContent = Math.round(amount * 100) + '%';
+  // Hide thin transparent decal overlay cards while exploded so disembodied stickers don't float in midair
+  if (state.mode === 'pbr') {
+    for (const part of state.parts) {
+      const isDecal = Boolean(
+        part.origMat && !Array.isArray(part.origMat) && part.origMat.transparent && part.origMat.name !== 'coated_optic_glass'
+      );
+      if (isDecal) part.obj.visible = part.visible && state.explode <= 0.02;
+    }
+  }
   applyCompositePartTransforms();
   if (!_isDraggingPart) syncDragProxyToSelectedPart();
 }
@@ -541,6 +551,8 @@ function setAnimProgress(t) {
     state.animStageText = (presetKey !== 'modao' && state.animProgress <= 0.001) ? '待机展示' : info.stageLabel;
     energyFx.setAnimBoost(info.fxBoost);
     energyFx.setModaoState(info.modaoState || null);
+    energyFx.setThorState(info.thorState || null);
+    energyFx.setLuciaState(info.luciaState || null);
     livingEnergy.setAnimBoost(info.fxBoost);
     if (info.modaoState) {
       modaoShatter.applyState(info.modaoState);
@@ -1523,7 +1535,16 @@ elCanvas.addEventListener('pointerup', (e) => {
   pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, camera);
 
-  const visibleMeshes = state.parts.filter((p) => p.visible).map((p) => p.obj);
+  const visibleMeshes = state.parts
+    .filter((p) => {
+      if (!p.visible) return false;
+      // Skip transparent surface decal overlays so clicks always pick the actual 3D solid weapon part underneath!
+      if (p.origMat && !Array.isArray(p.origMat) && p.origMat.transparent && p.origMat.name !== 'coated_optic_glass') {
+        return false;
+      }
+      return true;
+    })
+    .map((p) => p.obj);
   const hits = raycaster.intersectObjects(visibleMeshes, false);
   if (hits.length > 0) {
     const hitObj = hits[0].object;
