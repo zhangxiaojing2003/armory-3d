@@ -13,7 +13,7 @@ import * as THREE from 'three';
 
 export const FX_PRESETS = {
   thor:   { label: '雷神 · 高压电弧' },
-  modao:  { label: '魔刀 · 千刃紫雾' },
+  modao:  { label: '魔刀 · 千刃紫芒' },
   dragon: { label: '飓风之龙 · 龙炎喷射' },
   lucia:  { label: '露西亚 · 日冕光羽' },
   optic:  { label: '全息 · 激光扫描' }
@@ -195,6 +195,7 @@ export class WeaponEnergyFX {
     this.presetKey = 'thor';
     this.intensity = 1.0;
     this.animBoost = 0.0; // Driven by inspect timeline (e.g. shatter peak / flame surge / halo expand)
+    this.modaoState = null; // Synced with GN_Modao_Shatter curved whip arc parameters
 
     this.parts = [];
     this.modelRadius = 0.5;
@@ -279,54 +280,49 @@ export class WeaponEnergyFX {
     this.thorGroup.add(pts);
   }
 
-  // ===== 2. MODAO QIANREN: Floating Voronoi Purple Shards + Dark Shadow Mist =====
+  // ===== 2. MODAO QIANREN: Arc-Synced Micro Violet Starlight Sparks & Subtle Shadow Qi Motes =====
+  // (No fake giant shard slabs! The 1,249 REAL 3D metallic crystal shards in Modao_Thousand_Shards
+  //  now physically shatter and glow on the GPU; these delicate particles follow the exact curved whip arc.)
   _initModaoSystem() {
     this.modaoGroup = new THREE.Group();
     this.group.add(this.modaoGroup);
 
-    const shardGeo = createCrystalShardGeometry();
-    this.modaoShardMatA = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x9d4edd).multiplyScalar(1.26),
-      transparent: true, opacity: 0.88, blending: THREE.NormalBlending, depthWrite: true, side: THREE.DoubleSide
+    this.modaoSparkCount = 64;
+    this.modaoSparkPos = new Float32Array(this.modaoSparkCount * 3);
+    this.modaoSparkMeta = Array.from({ length: this.modaoSparkCount }, (_, i) => ({
+      u: 0.06 + Math.random() * 0.94,
+      life: Math.random(),
+      speed: 0.35 + Math.random() * 0.55,
+      angle: Math.random() * Math.PI * 2,
+      rad: 0.008 + Math.random() * 0.048,
+      drift: (i % 2 === 0 ? 1 : -1) * (0.4 + Math.random() * 0.8),
+      phase: Math.random() * Math.PI * 2
+    }));
+    this.modaoSparkGeo = new THREE.BufferGeometry();
+    this.modaoSparkGeo.setAttribute('position', new THREE.BufferAttribute(this.modaoSparkPos, 3));
+    this.modaoSparkMat = new THREE.PointsMaterial({
+      size: 0.011, map: this.sparkTex, color: new THREE.Color(0x7c5cff).multiplyScalar(1.55),
+      transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
     });
-    this.modaoShardMatB = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x6366f1).multiplyScalar(1.18),
-      transparent: true, opacity: 0.84, blending: THREE.NormalBlending, depthWrite: true, side: THREE.DoubleSide
-    });
+    const sparkPts = new THREE.Points(this.modaoSparkGeo, this.modaoSparkMat);
+    sparkPts.frustumCulled = false;
+    this.modaoGroup.add(sparkPts);
 
-    this.modaoShards = [];
-    for (let i = 0; i < 56; i++) {
-      const mat = i % 3 === 0 ? this.modaoShardMatB : this.modaoShardMatA;
-      const mesh = new THREE.Mesh(shardGeo, mat);
-      mesh.frustumCulled = false;
-      this.modaoGroup.add(mesh);
-      this.modaoShards.push({
-        mesh,
-        along: Math.random(),           // 0..1 along blade length
-        orbitAngle: Math.random() * Math.PI * 2,
-        orbitSpeed: (0.65 + Math.random() * 1.15) * (i % 2 === 0 ? 1 : -1),
-        radialBase: 0.010 + Math.random() * 0.036,
-        scale: 0.008 + Math.random() * 0.015,
-        spinSpeed: new THREE.Vector3((Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2, (Math.random() - 0.5) * 3.2),
-        phase: Math.random() * Math.PI * 2
-      });
-    }
-
-    // Swirling dark-violet shadow aura mist wisps rising around the fractured blade
-    this.modaoMistCount = 68;
+    // Whisper-thin dark-violet Qi motes drifting delicately along the fractured crystal arc
+    this.modaoMistCount = 42;
     this.modaoMistPos = new Float32Array(this.modaoMistCount * 3);
     this.modaoMistMeta = Array.from({ length: this.modaoMistCount }, () => ({
-      along: Math.random(),
+      u: 0.08 + Math.random() * 0.92,
       life: Math.random(),
-      driftY: 0.035 + Math.random() * 0.075,
-      driftZ: (Math.random() - 0.5) * 0.042,
+      driftY: 0.024 + Math.random() * 0.048,
+      driftZ: (Math.random() - 0.5) * 0.032,
       swirl: Math.random() * Math.PI * 2
     }));
     this.modaoMistGeo = new THREE.BufferGeometry();
     this.modaoMistGeo.setAttribute('position', new THREE.BufferAttribute(this.modaoMistPos, 3));
     this.modaoMistMat = new THREE.PointsMaterial({
-      size: 0.088, map: this.mistTex, color: new THREE.Color(0x7c3aed).multiplyScalar(1.18),
-      transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+      size: 0.056, map: this.mistTex, color: new THREE.Color(0x6d28d9).multiplyScalar(1.08),
+      transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
     });
     const mistPts = new THREE.Points(this.modaoMistGeo, this.modaoMistMat);
     mistPts.frustumCulled = false;
@@ -539,8 +535,8 @@ export class WeaponEnergyFX {
     const k = this.intensity;
     this.thorGlowMat.opacity = THREE.MathUtils.clamp(0.24 * k + 0.08, 0.08, 0.55);
     this.thorCoreMat.opacity = THREE.MathUtils.clamp(0.74 * k + 0.16, 0.2, 0.96);
-    this.modaoShardMatA.opacity = THREE.MathUtils.clamp(0.68 * k + 0.22, 0.25, 0.96);
-    this.modaoMistMat.opacity = THREE.MathUtils.clamp(0.26 * k + 0.10, 0.08, 0.52);
+    this.modaoSparkMat.opacity = THREE.MathUtils.clamp(0.56 * k + 0.20, 0.15, 0.92);
+    this.modaoMistMat.opacity = THREE.MathUtils.clamp(0.14 * k + 0.06, 0.04, 0.30);
     this.flameOuterMat.opacity = THREE.MathUtils.clamp(0.58 * k + 0.18, 0.15, 0.95);
     this.flameCoreMat.opacity = THREE.MathUtils.clamp(0.68 * k + 0.20, 0.2, 0.98);
     this.solarRingOuterMat.opacity = THREE.MathUtils.clamp(0.38 * k + 0.14, 0.12, 0.68);
@@ -558,6 +554,10 @@ export class WeaponEnergyFX {
     this.animBoost = THREE.MathUtils.clamp(val || 0, 0, 1);
   }
 
+  setModaoState(st) {
+    this.modaoState = st || null;
+  }
+
   setEnabled(flag) {
     this.enabled = Boolean(flag);
     this.group.visible = this.enabled;
@@ -569,7 +569,8 @@ export class WeaponEnergyFX {
     this.modelCenter.copy(modelCenter);
     this.modelRadius = Math.max(0.02, modelRadius);
     this.thorSparkMat.size = Math.max(0.0025, this.modelRadius * 0.018);
-    this.modaoMistMat.size = Math.max(0.018, this.modelRadius * 0.105);
+    this.modaoSparkMat.size = Math.max(0.0035, this.modelRadius * 0.022);
+    this.modaoMistMat.size = Math.max(0.014, this.modelRadius * 0.072);
     this.emberMat.size = Math.max(0.004, this.modelRadius * 0.024);
     this.luciaDustMat.size = Math.max(0.003, this.modelRadius * 0.018);
     if (autoPresetKey && FX_PRESETS[autoPresetKey]) {
@@ -718,43 +719,69 @@ export class WeaponEnergyFX {
   }
 
   _updateModao(dt) {
-    // Anchor shards & shadow mist right around Modao_Thousand_Shards (or full model center)
+    // Follow the exact live curved whip arc of the 1,249 real shattered shards!
     const bladeBox = this._findPartBox(['thousand_shards']) || new THREE.Box3().setFromCenterAndSize(
       this.modelCenter,
-      new THREE.Vector3(this.modelRadius * 1.3, this.modelRadius * 0.12, this.modelRadius * 0.06)
+      new THREE.Vector3(this.modelRadius * 1.3, this.modelRadius * 0.08, this.modelRadius * 0.04)
     );
     const bladeCenter = new THREE.Vector3();
     const bladeSize = new THREE.Vector3();
     bladeBox.getCenter(bladeCenter);
     bladeBox.getSize(bladeSize);
 
+    const st = this.modaoState;
+    const shatter = st ? st.shatter : 0;
+    const whipBend = st ? st.whipBend : 0;
+    const sheathX = st ? st.sheathMouthX : -0.96;
+    // Hide sparks when fully sheathed inside the black scabbard (F001-F016)
+    const exposedFrac = THREE.MathUtils.clamp((-0.05 - sheathX) / 0.82, 0, 1);
+    const activeVis = exposedFrac > 0.03;
+    this.modaoGroup.visible = this.enabled && this.presetKey === 'modao' && activeVis;
+    if (!activeVis) return;
+
     const lenX = Math.max(0.15, bladeSize.x);
-    const expand = 1.0 + this.animBoost * 1.45; // Timeline shatter peak expands orbiting blade shards without blowing out silhouette
+    const rootWorldX = bladeBox.max.x; // S-curve demon root end (+X end of shards box)
     const t = this._reducedMotion ? 0 : this._time;
 
-    for (const s of this.modaoShards) {
-      const ang = s.orbitAngle + t * s.orbitSpeed;
-      const rad = s.radialBase * (0.8 + 0.35 * this.intensity) * expand * (0.85 + 0.25 * Math.sin(t * 2.2 + s.phase));
-      const x = bladeBox.min.x + s.along * lenX + Math.sin(t * 1.4 + s.phase) * 0.014 * expand;
-      const y = bladeCenter.y + Math.sin(ang) * rad * 1.15;
-      const z = bladeCenter.z + Math.cos(ang) * rad * 1.45;
-      s.mesh.position.set(x, y, z);
-      const sc = s.scale * (0.75 + 0.35 * this.intensity) * (1.0 + this.animBoost * 0.35);
-      s.mesh.scale.setScalar(sc);
-      s.mesh.rotation.set(t * s.spinSpeed.x + s.phase, t * s.spinSpeed.y, t * s.spinSpeed.z);
-    }
+    // Helper: map normalized blade coordinate u in [0, 1] onto the exact live GN_Modao_Shatter whip arc
+    const arcPoint = (u, out) => {
+      const restX = rootWorldX - u * lenX;
+      const ext = shatter * 0.62 * Math.pow(u, 1.12);
+      const whipPow = Math.pow(u, 1.88);
+      const bendY = whipBend * 0.37 * whipPow;
+      const arcPullX = whipBend * 0.072 * whipPow;
+      const bendZ = whipBend * 0.042 * Math.sin(u * Math.PI) * (0.35 + 0.65 * u);
+      out.set(restX - ext + arcPullX, bladeCenter.y + bendY, bladeCenter.z + bendZ);
+      return out;
+    };
 
-    const arr = this.modaoMistGeo.attributes.position.array;
+    const tmp = new THREE.Vector3();
+    const spArr = this.modaoSparkGeo.attributes.position.array;
+    const spreadScale = 0.35 + shatter * 1.55;
+    for (let i = 0; i < this.modaoSparkCount; i++) {
+      const s = this.modaoSparkMeta[i];
+      if (!this._reducedMotion) s.life += dt * s.speed;
+      if (s.life >= 1.0) s.life -= 1.0;
+      const u = THREE.MathUtils.clamp(s.u * exposedFrac, 0.02, 1.0);
+      arcPoint(u, tmp);
+      const ang = s.angle + t * s.drift + s.life * 2.4;
+      const r = s.rad * spreadScale * (0.3 + 0.9 * u) * (0.65 + 0.5 * Math.sin(s.life * Math.PI));
+      spArr[i * 3 + 0] = tmp.x + Math.sin(t * 1.7 + s.phase) * 0.015 * spreadScale;
+      spArr[i * 3 + 1] = tmp.y + Math.sin(ang) * r + s.life * 0.018 * (0.4 + shatter);
+      spArr[i * 3 + 2] = tmp.z + Math.cos(ang) * r;
+    }
+    this.modaoSparkGeo.attributes.position.needsUpdate = true;
+
+    const mArr = this.modaoMistGeo.attributes.position.array;
     for (let i = 0; i < this.modaoMistCount; i++) {
       const m = this.modaoMistMeta[i];
-      if (!this._reducedMotion) m.life += dt * 0.42;
+      if (!this._reducedMotion) m.life += dt * 0.36;
       if (m.life >= 1.0) m.life -= 1.0;
-      const x = bladeBox.min.x + m.along * lenX + Math.sin(t * 1.2 + m.swirl) * 0.025;
-      const y = bladeCenter.y + (m.life - 0.2) * m.driftY * (1.0 + this.animBoost * 0.9);
-      const z = bladeCenter.z + Math.cos(t * 1.6 + m.swirl) * (0.02 + Math.abs(m.driftZ)) * expand;
-      arr[i * 3 + 0] = x;
-      arr[i * 3 + 1] = y;
-      arr[i * 3 + 2] = z;
+      const u = THREE.MathUtils.clamp(m.u * exposedFrac, 0.04, 1.0);
+      arcPoint(u, tmp);
+      mArr[i * 3 + 0] = tmp.x + Math.sin(t * 1.1 + m.swirl) * 0.018;
+      mArr[i * 3 + 1] = tmp.y + (m.life - 0.3) * m.driftY * (0.7 + shatter * 1.1);
+      mArr[i * 3 + 2] = tmp.z + Math.cos(t * 1.4 + m.swirl) * (0.012 + Math.abs(m.driftZ)) * spreadScale;
     }
     this.modaoMistGeo.attributes.position.needsUpdate = true;
   }

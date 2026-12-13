@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { evaluateModaoShatterState } from './modao_shatter.js';
 
 /**
  * Procedural Mechanical Inspection Timelines (0.0 -> 1.0) per weapon family.
@@ -69,29 +70,22 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   }
 
   if (presetKey === 'modao') {
-    // 0.00-0.30: Unsheathe scabbard sliding along blade (-X) and dropping below
-    // 0.30-0.78: Thousand Shards demonic awakening & levitation expansion
-    // 0.78-1.00: Re-converge shards & resheathe
-    const unsheathe = pulse(t, 0.02, 0.22, 0.78, 0.97);
-    const shatter = pulse(t, 0.26, 0.44, 0.62, 0.80);
-
-    if (t < 0.26) stageLabel = '魔刀出鞘';
-    else if (t < 0.78) stageLabel = '千刃碎裂觉醒';
-    else stageLabel = '万刃归宗回鞘';
-
-    fxBoost = shatter;
+    // 1:1 port of the 360-frame Blender showcase video (`modao_qianren_showcase_15s.mp4`):
+    //  0%–25%  (F001–F090): Sheathed -> Straight -X unsheathe -> Scabbard parks horizontally below blade
+    // 25%–41%  (F090–F148): Demonic Awakening -> 1,249 real shards hover-tremble & ignite violet cracks
+    // 41%–69%  (F148–F248): Thousand Shards Shatter -> Extend +0.62m & sweep up into cohesive curved whip arc
+    // 69%–82%  (F248–F292): Wanren Guizong -> Rapid snap-back to razor-straight blade + violet flash peak
+    // 82%–100% (F292–F360): Awakened Hero Hold -> Straight crystalline sword + parked "柒" scabbard
+    const st = evaluateModaoShatterState(t);
+    const [sx, sy, sz] = st.scabbardOffset;
 
     for (const p of parts) {
       if (matchName(p, ['scabbard'])) {
-        p.animOffset.set(-0.24 * unsheathe, -0.11 * unsheathe, 0.05 * unsheathe);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.08 * unsheathe);
-      } else if (matchName(p, ['thousand_shards'])) {
-        p.animOffset.set(-0.095 * shatter, 0.028 * shatter, 0);
-      } else if (matchName(p, ['pommel_eye'])) {
-        p.animOffset.set(0.015 * shatter, 0, 0);
+        // Pure rigid translation keeps Modao_Scabbard + Koiguchi + Kojiri 100% welded with zero separation!
+        p.animOffset.set(sx, sy, sz);
       }
     }
-    return { stageLabel, fxBoost };
+    return { stageLabel: st.stageLabel, fxBoost: st.fxBoost, modaoState: st };
   }
 
   if (presetKey === 'dragon') {

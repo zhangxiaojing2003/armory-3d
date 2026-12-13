@@ -11,6 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { WeaponEnergyFX, FX_PRESETS, detectWeaponPreset } from './energy_fx.js';
 import { evaluateInspectTimeline } from './weapon_anim.js';
 import { LivingWeaponEnergy, installLivingEmissiveShader } from './living_energy.js';
+import { ModaoShatterEngine } from './modao_shatter.js';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -265,6 +266,7 @@ const pureBlackBg = new THREE.Color(0x000000);
 
 const energyFx = new WeaponEnergyFX(scene);
 const livingEnergy = new LivingWeaponEnergy(scene);
+const modaoShatter = new ModaoShatterEngine();
 
 // Interactive per-part TransformControls using a world-centroid proxy object
 // (so gizmo always snaps cleanly to the part's real geometric center even when mesh origin is at (0,0,0))
@@ -395,6 +397,7 @@ function applyEnergyFx() {
   livingEnergy.setPreset(chosenPreset);
   livingEnergy.setIntensity(state.fxIntensity);
   livingEnergy.setEnabled(state.mode === 'pbr');
+  modaoShatter.setIntensity(state.fxIntensity);
 }
 
 function applyBloom() {
@@ -414,16 +417,20 @@ function applyMode(modeKey) {
     const isTransparentDecal = Boolean(
       part.origMat && !Array.isArray(part.origMat) && part.origMat.transparent && part.origMat.name !== 'coated_optic_glass'
     );
-    if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible && !isTransparentDecal;
+    const isShatteredModao = Boolean(
+      part.isModaoShards && modaoShatter.active &&
+      (modaoShatter.lastState.shatter > 0.005 || modaoShatter.lastState.hoverTremble > 0.005)
+    );
+    if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible && !isTransparentDecal && !isShatteredModao;
     if (modeKey === 'pbr') {
       part.obj.visible = part.visible;
       part.obj.material = part.origMat;
     } else if (modeKey === 'wire') {
       part.obj.visible = part.visible && !isTransparentDecal;
-      part.obj.material = clayWireBase;
+      part.obj.material = part.wireBaseMat || clayWireBase;
     } else {
       part.obj.visible = part.visible && !isTransparentDecal;
-      part.obj.material = clayMaterial;
+      part.obj.material = part.clayMat || clayMaterial;
     }
   }
   applyBloom();
@@ -531,9 +538,19 @@ function setAnimProgress(t) {
   } else {
     const presetKey = detectWeaponPreset(state.activeAsset);
     const info = evaluateInspectTimeline(presetKey, state.parts, state.animProgress);
-    state.animStageText = state.animProgress <= 0.001 ? '待机展示' : info.stageLabel;
+    state.animStageText = (presetKey !== 'modao' && state.animProgress <= 0.001) ? '待机展示' : info.stageLabel;
     energyFx.setAnimBoost(info.fxBoost);
+    energyFx.setModaoState(info.modaoState || null);
     livingEnergy.setAnimBoost(info.fxBoost);
+    if (info.modaoState) {
+      modaoShatter.applyState(info.modaoState);
+      if (state.mode === 'wire') {
+        const hideWf = info.modaoState.shatter > 0.005 || info.modaoState.hoverTremble > 0.005;
+        for (const p of state.parts) {
+          if (p.isModaoShards && p.wireObj) p.wireObj.visible = p.visible && !hideWf;
+        }
+      }
+    }
     applyCompositePartTransforms();
     if (!_isDraggingPart) syncDragProxyToSelectedPart();
   }
@@ -632,7 +649,11 @@ window.__armoryDebug = () => ({
   target: controls.target.toArray().map((v) => +v.toFixed(4)),
   center: state.modelCenter.toArray().map((v) => +v.toFixed(4)),
   radius: +state.modelRadius.toFixed(4),
-  modelPos: state.rootGroup?.children[0]?.position.toArray().map((v) => +v.toFixed(4))
+  modelPos: state.rootGroup?.children[0]?.position.toArray().map((v) => +v.toFixed(4)),
+  animProgress: +state.animProgress.toFixed(4),
+  animStage: state.animStageText,
+  modaoShards: modaoShatter.shardCount,
+  modaoState: modaoShatter.active ? modaoShatter.lastState : null
 });
 
 function zoomByFactor(factor) {
@@ -680,12 +701,14 @@ function makeBloomOnlyMaterial(origMat) {
 function disposeCurrentModel() {
   transformControls.detach();
   gizmoHelper.visible = false;
+  modaoShatter.dispose();
   if (state.mixer) {
     state.mixer.stopAllAction();
     state.mixer = null;
     state.animAction = null;
   }
   for (const part of state.parts) {
+    if (part.isModaoShards) continue; // Disposed cleanly by modaoShatter.dispose()
     if (part.bloomMat && part.bloomMat !== darkOccluderMat && part.bloomMat !== invisibleBloomMat) {
       const bm = Array.isArray(part.bloomMat) ? part.bloomMat : [part.bloomMat];
       bm.forEach((m) => { if (m && m !== darkOccluderMat && m !== invisibleBloomMat) m.dispose(); });
@@ -997,9 +1020,24 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     wf.visible = (state.mode === 'wire');
     obj.add(wf);
 
-    const bloomMat = makeBloomOnlyMaterial(obj.material);
-    installLivingEmissiveShader(obj.material, livingEnergy.sharedUniforms, false);
-    installLivingEmissiveShader(bloomMat, livingEnergy.sharedUniforms, true);
+    let bloomMat = null;
+    let partClayMat = null;
+    let partWireBaseMat = null;
+    let isModaoShards = false;
+    if ((obj.name || '').toLowerCase().includes('thousand_shards')) {
+      const bound = modaoShatter.bindShardsMesh(obj, clayMaterial, clayWireBase);
+      if (bound) {
+        isModaoShards = true;
+        bloomMat = bound.bloomMat;
+        partClayMat = bound.clayMat;
+        partWireBaseMat = bound.wireBaseMat;
+      }
+    }
+    if (!isModaoShards) {
+      bloomMat = makeBloomOnlyMaterial(obj.material);
+      installLivingEmissiveShader(obj.material, livingEnergy.sharedUniforms, false);
+      installLivingEmissiveShader(bloomMat, livingEnergy.sharedUniforms, true);
+    }
 
     state.parts.push({
       id: `${idx}_${obj.name || 'part'}`,
@@ -1017,6 +1055,9 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       manualQuat: new THREE.Quaternion(),
       origMat: obj.material,
       bloomMat,
+      clayMat: partClayMat,
+      wireBaseMat: partWireBaseMat,
+      isModaoShards,
       wireObj: wf,
       visible: true
     });
@@ -1024,6 +1065,11 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
 
   state.rootGroup = wrapper;
   scene.add(wrapper);
+
+  // Bind weapon-specific VFX & real-time living energy shaders BEFORE applying initial timeline frame
+  const detectedFx = detectWeaponPreset(asset);
+  energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
+  livingEnergy.bindModel(state.parts, state.modelCenter, detectedFx);
 
   // Built-in GLB animations or procedural inspect timeline
   if (animations && animations.length > 0) {
@@ -1036,8 +1082,12 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   } else {
     state.animDuration = 0;
   }
+  state.animCycleSec = detectedFx === 'modao' ? 13.0 : 6.5;
   setAnimPlaying(false);
-  const initAnim = state._pendingAnim ?? 0;
+  // Modao lands on 92% (F330 Awakened Hero Hold: full fractured blade visible + scabbard cleanly parked below)
+  // while 0%->100% scrubs 1:1 through F001 Sheathed -> Unsheathe -> Shatter Whip Arc -> Snap-Back -> Hero Hold!
+  const defaultAnim = detectedFx === 'modao' ? 0.92 : 0;
+  const initAnim = state._pendingAnim !== null && state._pendingAnim !== undefined ? state._pendingAnim : defaultAnim;
   state._pendingAnim = null;
   setAnimProgress(initAnim);
 
@@ -1048,11 +1098,6 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   if (!preserveCamera) {
     setCameraView('hero');
   }
-
-  // Bind weapon-specific VFX & real-time living energy shaders
-  const detectedFx = detectWeaponPreset(asset);
-  energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
-  livingEnergy.bindModel(state.parts, state.modelCenter, detectedFx);
 
   applyMode(state.mode);
   applyExplode(state.explode);
@@ -1451,7 +1496,8 @@ elBtnResetParts.onclick = () => {
   state.explode = 0;
   elExplodeVal.textContent = '0%';
   setAnimPlaying(false);
-  setAnimProgress(0);
+  const restAnim = detectWeaponPreset(state.activeAsset) === 'modao' ? 0.92 : 0;
+  setAnimProgress(restAnim);
   applyCompositePartTransforms();
   syncDragProxyToSelectedPart();
   showToast('全部模块已恢复出厂装配位置');
@@ -1500,6 +1546,9 @@ elFloorToggle.onchange = () => {
 };
 
 elAnimToggle.onclick = () => {
+  if (!state.animPlaying && detectWeaponPreset(state.activeAsset) === 'modao' && state.animProgress >= 0.85) {
+    setAnimProgress(0);
+  }
   setAnimPlaying(!state.animPlaying);
 };
 
@@ -1640,6 +1689,7 @@ function animate() {
   controls.update();
   energyFx.update(dt, camera);
   livingEnergy.update(dt);
+  modaoShatter.update(dt);
 
   if (state.bloomEnabled && state.mode === 'pbr') {
     // Pass 1: Pure Emissive + Weapon VFX Selective Bloom (mask metal & gizmo out -> zero glare)

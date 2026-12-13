@@ -535,16 +535,9 @@ export class LivingWeaponEnergy {
         this.thorReactorDisc.visible = true;
       }
     } else if (this.presetKey === 'modao') {
-      const box = this._findPartBox(['thousand_shards']);
-      if (box) {
-        const c = new THREE.Vector3();
-        const sz = new THREE.Vector3();
-        box.getCenter(c);
-        box.getSize(sz);
-        this.modaoAuraPlane.position.copy(c);
-        this.modaoAuraPlane.scale.set(sz.x * 1.04, Math.max(0.068, sz.y * 1.75), 1);
-        this.modaoAuraPlane.visible = true;
-      }
+      // V5.5 authentic per-shard luminescence ("每个碎片发光撑起来，不要外包假光罩/飘带"):
+      // Keep the fake external modaoAuraPlane hidden so all 1,249 real 3D shards carry the violet aura cleanly!
+      this.modaoAuraPlane.visible = false;
     } else if (this.presetKey === 'dragon') {
       const drumBox = this._findPartBox(['rotarydrum_cage', 'rotarydrum_8shells']);
       if (drumBox) {
