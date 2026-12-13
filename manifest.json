@@ -17,7 +17,7 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 11765840,
+      "size_bytes": 27584336,
       "meta": {
         "nodes": 15,
         "meshes": 13,
@@ -41,7 +41,7 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 8838300,
+      "size_bytes": 20144848,
       "meta": {
         "nodes": 24,
         "meshes": 20,
@@ -65,7 +65,7 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 10885876,
+      "size_bytes": 19522268,
       "meta": {
         "nodes": 16,
         "meshes": 16,
@@ -89,7 +89,7 @@
       "blend_path": null,
       "sculta_path": null,
       "pbr_textures": {},
-      "size_bytes": 13210384,
+      "size_bytes": 21326448,
       "meta": {
         "nodes": 23,
         "meshes": 23,

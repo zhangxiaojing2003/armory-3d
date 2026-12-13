@@ -84,12 +84,12 @@ controls.zoomToCursor = true;
 controls.autoRotate = false;
 controls.autoRotateSpeed = 1.4;
 
-// Custom anti-glare softbox studio PMREM environment
-// Unlike Three.js RoomEnvironment (which uses harsh intensity=100 panels that blow out polished silver),
-// every softbox here stays <= 2.1 so brushed metal stays silky at all 360° angles with zero glare.
+// High-contrast Cinematic Armory Softbox PMREM Environment
+// Deep charcoal void + crisp elongated strip softboxes carve dramatic flowing reflections
+// across brushed metal, bevels, and clearcoat—while True Selective Bloom guarantees zero glare blowout.
 function buildSoftStudioEnvironment(pmremGenerator) {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x1b202a);
+  envScene.background = new THREE.Color(0x090b10);
 
   const addPanel = (w, h, pos, lookAt, colorHex, lum) => {
     const mat = new THREE.MeshBasicMaterial({
@@ -102,18 +102,20 @@ function buildSoftStudioEnvironment(pmremGenerator) {
     envScene.add(mesh);
   };
 
-  // Broad overhead satin softbox (gentle luminance <= 1.15 so brushed metal stays silky at every 360° angle)
-  addPanel(16, 12, [0, 8, 0], [0, 0, 0], 0xe8eef6, 1.12);
-  // Warm-neutral front-right soft strip
-  addPanel(10, 6, [7, 3.5, 6], [0, 0, 0], 0xfcf4e8, 1.02);
-  // Cool steel left fill strip
-  addPanel(10, 6, [-8, 2.5, 5], [0, 0, 0], 0xcfe2ff, 0.96);
-  // Soft rear rim strip to trace weapon silhouette cleanly
-  addPanel(14, 4, [0, 3.5, -9], [0, 0, 0], 0xdbe7fa, 1.08);
-  // Soft ground bounce
-  addPanel(20, 20, [0, -5, 0], [0, 0, 0], 0x2e3646, 0.80);
+  // Primary elongated overhead armory strip light (gives crisp automotive/weapon specular flow)
+  addPanel(16, 3.2, [0, 8.5, 1.5], [0, 0, 0], 0xf4f8ff, 2.15);
+  // Secondary narrow cool-white top-rear edge highlight strip
+  addPanel(14, 1.8, [0, 6.2, -7.5], [0, 0, 0], 0xd9ecff, 1.95);
+  // Warm champagne right-front key strip (brings gold/brass and ivory armor to life)
+  addPanel(7.5, 2.8, [8.5, 3.0, 5.5], [0, 0, 0], 0xfff0d8, 1.75);
+  // Cool steel left fill strip (carves sharp silver/gunmetal contrast)
+  addPanel(8.0, 3.2, [-9.0, 2.2, 4.5], [0, 0, 0], 0xbfd8ff, 1.45);
+  // Crisp horizontal rim light band behind weapon for sculptural edge separation
+  addPanel(16, 1.6, [0, 1.8, -9.5], [0, 0, 0], 0xe6f0ff, 1.65);
+  // Subtle dark-slate studio bounce underneath so shadowed metal stays readable
+  addPanel(20, 20, [0, -5.5, 0], [0, 0, 0], 0x242b38, 0.72);
 
-  const rt = pmremGenerator.fromScene(envScene, 0.10);
+  const rt = pmremGenerator.fromScene(envScene, 0.032);
   envScene.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
     if (o.material) o.material.dispose();
@@ -124,23 +126,23 @@ function buildSoftStudioEnvironment(pmremGenerator) {
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = buildSoftStudioEnvironment(pmrem);
 scene.environment = envTex;
-scene.environmentIntensity = 1.05;
+scene.environmentIntensity = 1.25;
 
-// Glare-free pure IBL studio rig: zero harsh point/rim specular bombs; soft key only casts gentle shadow
-const hemiLight = new THREE.HemisphereLight(0xe0e9f7, 0x2a3140, 0.68);
+// Sculptural 3-point accent lights balanced for selective bloom (crisp relief & shadows, zero bloom blowout)
+const hemiLight = new THREE.HemisphereLight(0xdce8fa, 0x1b212c, 0.48);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(0xffffff, 0.22);
+const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.68);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.bias = -0.0003;
 keyLight.shadow.radius = 4;
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0xcfe0ff, 0.0);
+const fillLight = new THREE.DirectionalLight(0xc4dcff, 0.28);
 scene.add(fillLight);
 
-const rimLight = new THREE.DirectionalLight(0xffe9cf, 0.0);
+const rimLight = new THREE.DirectionalLight(0xffe7c8, 0.52);
 scene.add(rimLight);
 
 // Ground shadow + subtle scale grid
@@ -280,10 +282,10 @@ function formatBytes(bytes) {
 // Environment & Shading Controls
 // ---------------------------------------------------------------------------
 const ENV_PRESETS = {
-  armory: { bg: 0x11151c, envInt: 1.05, hemi: 0.68, key: 0.22, fill: 0.0, rim: 0.0, shadowOp: 0.42, gridA: 0x3b4456, gridB: 0x1f2530, bloomThresh: 0.18 },
-  light:  { bg: 0xdce0e6, envInt: 1.08, hemi: 0.82, key: 0.30, fill: 0.0, rim: 0.0, shadowOp: 0.20, gridA: 0x9aa3b2, gridB: 0xc2c8d2, bloomThresh: 0.24 },
-  steel:  { bg: 0x0d1520, envInt: 0.98, hemi: 0.62, key: 0.20, fill: 0.0, rim: 0.0, shadowOp: 0.45, gridA: 0x2c425e, gridB: 0x152233, bloomThresh: 0.18 },
-  black:  { bg: 0x040507, envInt: 0.48, hemi: 0.28, key: 0.14, fill: 0.0, rim: 0.0, shadowOp: 0.0,  gridA: 0x232934, gridB: 0x11151b, bloomThresh: 0.15 }
+  armory: { bg: 0x0e1117, envInt: 1.25, hemi: 0.48, key: 0.68, fill: 0.28, rim: 0.52, shadowOp: 0.46, gridA: 0x3b4456, gridB: 0x1c212c, bloomThresh: 0.18 },
+  light:  { bg: 0xdce0e6, envInt: 1.30, hemi: 0.72, key: 0.85, fill: 0.42, rim: 0.38, shadowOp: 0.22, gridA: 0x9aa3b2, gridB: 0xc2c8d2, bloomThresh: 0.24 },
+  steel:  { bg: 0x0b121c, envInt: 1.22, hemi: 0.45, key: 0.62, fill: 0.34, rim: 0.62, shadowOp: 0.48, gridA: 0x2c425e, gridB: 0x152233, bloomThresh: 0.18 },
+  black:  { bg: 0x040507, envInt: 0.72, hemi: 0.20, key: 0.42, fill: 0.14, rim: 0.55, shadowOp: 0.0,  gridA: 0x232934, gridB: 0x11151b, bloomThresh: 0.15 }
 };
 
 function applyEnv(envKey) {
@@ -743,17 +745,18 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       obj.material.emissiveIntensity = 3.2;
       obj.castShadow = false;
     } else if (obj.material) {
-      // Gentle anti-glare protection on ultra-glossy metals while keeping true HDR emissives vivid
+      // Preserve full original 4K PBR fidelity, clearcoat & anisotropic texture sharpness
+      // (Selective Bloom isolates metal reflections, so full crisp specular never blows out!)
+      const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
         if ('envMapIntensity' in m) {
-          m.envMapIntensity = 0.80;
+          m.envMapIntensity = 1.15;
         }
-        if ('clearcoat' in m && m.clearcoat > 0.20) {
-          m.clearcoat = 0.20;
-          if ('clearcoatRoughness' in m && m.clearcoatRoughness < 0.28) {
-            m.clearcoatRoughness = 0.28;
+        for (const texKey of ['map', 'normalMap', 'metalnessMap', 'roughnessMap', 'aoMap', 'emissiveMap']) {
+          if (m[texKey]) {
+            m[texKey].anisotropy = maxAniso;
           }
         }
         if (m.emissiveMap || (m.emissive && m.emissive.getHex() > 0)) {
