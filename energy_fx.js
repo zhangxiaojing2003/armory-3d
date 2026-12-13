@@ -242,12 +242,12 @@ export class WeaponEnergyFX {
     this.group.add(this.thorGroup);
 
     this.thorCoreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xb8efff).multiplyScalar(2.35),
-      transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+      color: new THREE.Color(0x9be7ff).multiplyScalar(2.05),
+      transparent: true, opacity: 0.90, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
     this.thorGlowMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0x0d88ff).multiplyScalar(1.85),
-      transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+      color: new THREE.Color(0x0066ff).multiplyScalar(2.15),
+      transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
     });
 
     this.thorBolts = [];
@@ -287,8 +287,9 @@ export class WeaponEnergyFX {
     pts.frustumCulled = false;
     this.thorGroup.add(pts);
 
-    // 3-Way Swept Volumetric Cryogenic Steam Jet Plumes (smooth flowing GLSL frost mist, zero bead dots!)
-    // Matches M4A1-Thor v5_anim_v2_storyboard F049 (magwell hiss), F084 (3-way swept vents), F096 (chamber + muzzle plume)
+    // Authentic CF M4A1-雷神 Side-Vent Pneumatic Cooling Vapor ("嘶——")
+    // Ultra-soft translucent icy-blue mist puffs venting ONLY from receiver cooling slots, right ejection port & dragon gills
+    // (Zero opaque white cotton-swab tubes sticking out the muzzle or magwell!)
     this.thorCryoGroup = new THREE.Group();
     this.thorCryoGroup.visible = false;
     this.thorGroup.add(this.thorCryoGroup);
@@ -312,49 +313,61 @@ export class WeaponEnergyFX {
         uniform float uSeed;
         varying vec2 vUv;
 
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
         float cryoNoise(vec2 p) {
-          float n = sin(p.x * 5.2 + p.y * 2.7) * 0.5 + 0.5;
-          float n2 = sin(p.x * 11.4 - p.y * 7.8 + 1.7) * 0.5 + 0.5;
-          float n3 = sin(p.x * 21.0 + p.y * 15.3 - 0.9) * 0.5 + 0.5;
-          return n * 0.52 + n2 * 0.32 + n3 * 0.16;
+          return vnoise(p) * 0.56 + vnoise(p * 2.15 + 3.7) * 0.30 + vnoise(p * 4.4 - 1.9) * 0.14;
         }
 
         void main() {
           if (uPower <= 0.01) discard;
-          // vUv.y = 0 at vent nozzle, 1 at trailing wispy tip; vUv.x = 0..1 across width
           float along = vUv.y;
-          // Plume expands softly as cold gas bills outward from narrow nozzle to wide wispy cloud
-          float halfW = mix(0.18, 0.50, pow(along, 0.65));
-          float lat = abs(vUv.x - 0.5) / max(0.05, halfW);
+          // Fans gently outward from narrow pneumatic slit into wide gossamer cloud
+          float halfW = mix(0.12, 0.50, pow(along, 0.55));
+          float lat = abs(vUv.x - 0.5) / max(0.04, halfW);
           if (lat > 1.0) discard;
 
-          float radialMask = pow(1.0 - lat * lat, 1.75);
-          float lengthMask = smoothstep(0.0, 0.12, along) * pow(1.0 - along, 1.15);
+          float radialMask = pow(1.0 - lat * lat, 2.2);
+          float lengthMask = smoothstep(0.0, 0.14, along) * pow(1.0 - along, 1.65);
 
-          // Fast scrolling turbulent vapor wisps moving outward along +Y (nozzle -> tail)
-          vec2 flowUv = vec2((vUv.x - 0.5) * 3.2, along * 3.4 - uTime * 3.8 + uSeed);
-          float wisp1 = cryoNoise(flowUv);
-          float wisp2 = cryoNoise(flowUv * 1.9 + vec2(uSeed * 2.1, -uTime * 2.4));
-          float cloud = mix(0.42, 1.15, wisp1 * 0.65 + wisp2 * 0.35);
+          // Fast swirling turbulent vapor clouds dissolving quickly into ambient air
+          vec2 flowUv = vec2((vUv.x - 0.5) * 3.8, along * 3.8 - uTime * 5.2 + uSeed);
+          float w1 = cryoNoise(flowUv);
+          float w2 = cryoNoise(flowUv * 2.1 + vec2(uSeed * 1.7, -uTime * 3.6));
+          float wisp = smoothstep(0.24, 0.88, w1 * 0.62 + w2 * 0.38);
 
-          // Crisp frosty-white nozzle core fading to icy electric-blue trailing mist
-          float coreHot = exp(-pow(along / 0.28, 2.0)) * (1.0 - lat);
-          vec3 iceMist = vec3(0.45, 0.78, 1.00);
-          vec3 frostWhite = vec3(0.92, 0.98, 1.00);
-          vec3 col = mix(iceMist, frostWhite, clamp(coreHot * 0.75 + wisp1 * 0.45, 0.0, 1.0));
+          // Cool electric-ice pneumatic vapor (translucent wispy mist, never opaque solid white!)
+          float hotSlit = exp(-pow(along / 0.22, 2.0)) * (1.0 - lat);
+          vec3 coolCyan = vec3(0.28, 0.72, 1.00);
+          vec3 iceVapor = vec3(0.84, 0.95, 1.00);
+          vec3 col = mix(coolCyan, iceVapor, clamp(hotSlit * 0.65 + w1 * 0.55, 0.0, 1.0));
 
-          float alpha = clamp(radialMask * lengthMask * cloud * uPower * 0.62, 0.0, 0.78);
-          if (alpha < 0.01) discard;
-          gl_FragColor = vec4(col * 0.92, alpha);
+          float alpha = clamp(radialMask * lengthMask * wisp * uPower * 0.36, 0.0, 0.42);
+          if (alpha < 0.008) discard;
+          gl_FragColor = vec4(col * 0.86, alpha);
         }
       `,
       transparent: true,
-      blending: THREE.NormalBlending,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide
     });
 
-    // Helper: create a 3-sheet crossed volumetric plume whose local +Y points along jet direction
     const buildCryoJet = (length, width, seed) => {
       const grp = new THREE.Group();
       const mat = makeCryoPlumeMat();
@@ -371,16 +384,12 @@ export class WeaponEnergyFX {
       return { grp, mat, baseLen: length };
     };
 
-    // 5 exact cryogenic exhaust jets matching M4A1-Thor V5 storyboard:
-    //  0: Left receiver swept vent (back-up-left)   1: Right receiver swept vent (back-up-right)
-    //  2: Magwell lower hiss (down-back)            3: Right open-bolt chamber blast (-Z outward)
-    //  4: Front suppressor muzzle plume (-X forward-up)
+    // 4 subtle authentic CF side-cooling pneumatic vents (short 9–12 cm wispy plumes, ZERO muzzle/magwell sticks!)
     this.thorCryoJets = {
-      ventL:   buildCryoJet(0.18, 0.075, 1.1),
-      ventR:   buildCryoJet(0.18, 0.075, 3.7),
-      magwell: buildCryoJet(0.12, 0.072, 6.3),
-      chamber: buildCryoJet(0.14, 0.068, 9.5),
-      muzzle:  buildCryoJet(0.19, 0.064, 12.8)
+      ventL:   buildCryoJet(0.115, 0.068, 1.1), // Left receiver vent beside sapphire reactor
+      chamber: buildCryoJet(0.115, 0.066, 4.7), // Right open-bolt ejection port exhaust
+      gillL:   buildCryoJet(0.092, 0.052, 8.3), // Left dragon-head gill cooling slit
+      gillR:   buildCryoJet(0.092, 0.052, 11.9) // Right dragon-head gill cooling slit
     };
   }
 
@@ -994,14 +1003,15 @@ export class WeaponEnergyFX {
         );
       }
 
-      const j = this.modelRadius * 0.025;
+      const j = this.modelRadius * 0.014;
       for (let i = 0; i < this.thorBolts.length; i++) {
         const b = this.thorBolts[i];
         if (i < pairs.length) {
           const [pA, pB, arch] = pairs[i];
           const s = pA.clone().add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
           const e = pB.clone().add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
-          b.points = buildLightningPath(s, e, 16, 0.052 * (0.75 + 0.45 * this.intensity), arch);
+          // Tighter contour-hugging electric arcs (never straying wildly far above the rifle silhouette!)
+          b.points = buildLightningPath(s, e, 16, 0.036 * (0.72 + 0.42 * this.intensity), arch);
           b.coreMesh.visible = true;
           b.glowMesh.visible = true;
         } else {
@@ -1012,11 +1022,11 @@ export class WeaponEnergyFX {
       for (let i = 0; i < this.thorBranches.length; i++) {
         const br = this.thorBranches[i];
         const parent = this.thorBolts[i % Math.max(1, pairs.length)];
-        if (parent && parent.coreMesh.visible && parent.points.length > 6 && Math.random() < 0.72) {
+        if (parent && parent.coreMesh.visible && parent.points.length > 6 && Math.random() < 0.68) {
           const start = parent.points[3 + Math.floor(Math.random() * (parent.points.length - 6))].clone();
-          const len = this.modelRadius * (0.075 + Math.random() * 0.12);
-          const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.25) * 0.9, Math.random() - 0.5).normalize();
-          br.points = buildLightningPath(start, start.clone().addScaledVector(dir, len), 8, 0.06, null);
+          const len = this.modelRadius * (0.045 + Math.random() * 0.075);
+          const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.35) * 0.65, Math.random() - 0.5).normalize();
+          br.points = buildLightningPath(start, start.clone().addScaledVector(dir, len), 8, 0.042, null);
           br.coreMesh.visible = true;
           br.glowMesh.visible = true;
         } else {
@@ -1026,30 +1036,32 @@ export class WeaponEnergyFX {
       }
     }
 
-    const baseW = Math.max(0.00035, this.modelRadius * 0.0017) * (0.72 + 0.38 * this.intensity + 0.35 * this.animBoost);
+    // Razor-thin high-voltage electric sapphire filaments (crisp, sleek, never chunky blurry noodles!)
+    const baseW = Math.max(0.00028, this.modelRadius * 0.00125) * (0.72 + 0.35 * this.intensity + 0.32 * this.animBoost);
     for (const b of this.thorBolts) {
       if (!b.coreMesh.visible || b.points.length < 2) continue;
       updateRibbonGeometry(b.coreGeo, b.points, camera.position, baseW * b.widthScale);
-      updateRibbonGeometry(b.glowGeo, b.points, camera.position, baseW * 2.4 * b.widthScale);
+      updateRibbonGeometry(b.glowGeo, b.points, camera.position, baseW * 2.5 * b.widthScale);
     }
     for (const br of this.thorBranches) {
       if (!br.coreMesh.visible || br.points.length < 2) continue;
-      updateRibbonGeometry(br.coreGeo, br.points, camera.position, baseW * 0.58);
+      updateRibbonGeometry(br.coreGeo, br.points, camera.position, baseW * 0.55);
       updateRibbonGeometry(br.glowGeo, br.points, camera.position, baseW * 1.9);
     }
 
     if (!this._reducedMotion) {
+      // Keep electric micro-sparks TIGHT along the rifle body & arcs (no random dots floating high in empty space!)
       const arr = this.thorSparkGeo.attributes.position.array;
       for (let i = 0; i < this.thorSparkCount; i++) {
-        this.thorSparkLife[i] += dt * (0.7 + (i % 5) * 0.16);
+        this.thorSparkLife[i] += dt * (1.25 + (i % 5) * 0.28);
         if (this.thorSparkLife[i] >= 1.0) {
           this.thorSparkLife[i] = 0;
           const b = this.thorBolts[i % 4];
           const o = (b && b.points.length > 0) ? b.points[Math.floor(Math.random() * b.points.length)] : this.modelCenter;
-          arr[i * 3 + 0] = o.x + (Math.random() - 0.5) * this.modelRadius * 0.08;
-          arr[i * 3 + 1] = o.y + (Math.random() - 0.5) * this.modelRadius * 0.08;
-          arr[i * 3 + 2] = o.z + (Math.random() - 0.5) * this.modelRadius * 0.08;
-          this.thorSparkVel[i].set((Math.random() - 0.5) * 0.14, 0.08 + Math.random() * 0.16, (Math.random() - 0.5) * 0.14);
+          arr[i * 3 + 0] = o.x + (Math.random() - 0.5) * this.modelRadius * 0.035;
+          arr[i * 3 + 1] = o.y + (Math.random() - 0.5) * this.modelRadius * 0.035;
+          arr[i * 3 + 2] = o.z + (Math.random() - 0.5) * this.modelRadius * 0.035;
+          this.thorSparkVel[i].set((Math.random() - 0.5) * 0.06, 0.015 + Math.random() * 0.045, (Math.random() - 0.5) * 0.06);
         } else {
           arr[i * 3 + 0] += this.thorSparkVel[i].x * dt;
           arr[i * 3 + 1] += this.thorSparkVel[i].y * dt;
@@ -1059,12 +1071,11 @@ export class WeaponEnergyFX {
       this.thorSparkGeo.attributes.position.needsUpdate = true;
     }
 
-    // Update 3-Way Swept Volumetric Cryogenic Steam Plumes (smooth flowing frost vapor, zero dots!)
+    // Update Authentic CF Side-Vent Pneumatic Cooling Mist Puffs ("嘶——")
     const st = this.thorState;
-    const seamHiss = st ? st.seamHiss : 0;
-    const ventJets = st ? st.ventJets : 0;
-    const muzzlePlume = st ? st.muzzlePlume : 0;
-    const maxCryo = Math.max(seamHiss, ventJets, muzzlePlume);
+    const ventPuff = st ? (st.ventPuff || 0) : 0;
+    const chamberPuff = st ? (st.chamberPuff || 0) : 0;
+    const maxCryo = Math.max(ventPuff, chamberPuff);
 
     if (maxCryo > 0.015) {
       this.thorCryoGroup.visible = true;
@@ -1080,27 +1091,22 @@ export class WeaponEnergyFX {
         jet.grp.position.copy(origin);
         const dir = dirVec.clone().normalize();
         jet.grp.quaternion.setFromUnitVectors(upAxis, dir);
-        const lenScale = (0.58 + 0.55 * power) * (0.85 + 0.25 * this.intensity);
-        const widScale = (0.72 + 0.36 * power) * (0.85 + 0.20 * this.intensity);
+        const lenScale = (0.62 + 0.48 * power) * (0.85 + 0.22 * this.intensity);
+        const widScale = (0.76 + 0.32 * power) * (0.85 + 0.18 * this.intensity);
         jet.grp.scale.set(widScale, lenScale, widScale);
         jet.mat.uniforms.uTime.value = t;
-        jet.mat.uniforms.uPower.value = power * THREE.MathUtils.clamp(0.75 + 0.3 * this.intensity, 0.5, 1.25);
+        jet.mat.uniforms.uPower.value = power * THREE.MathUtils.clamp(0.78 + 0.28 * this.intensity, 0.5, 1.2);
       };
 
-      const pRecL = this._findPartPoint(['reactor_ring', 'receiver_left'], [0.08, 0.28, 0.45]) || this.modelCenter;
-      const pRecR = this._findPartPoint(['receiver_right'], [0.05, 0.28, -0.45]) || this.modelCenter;
-      const pMag = this._findPartPoint(['magwell_red', 'receiver_left'], [-0.30, -0.42, 0.0]) || this.modelCenter;
-      const pBolt = this._findPartPoint(['chamber_bolt'], [0.05, 0.08, -0.45]) || this.modelCenter;
-      const suppBox = this._findPartBox(['suppressor']);
-      const pMuz = suppBox
-        ? new THREE.Vector3(suppBox.min.x - 0.002, (suppBox.min.y + suppBox.max.y) * 0.5, (suppBox.min.z + suppBox.max.z) * 0.5)
-        : this.modelCenter;
+      const pRecL = this._findPartPoint(['reactor_ring', 'receiver_left'], [0.08, 0.20, 0.45]) || this.modelCenter;
+      const pBolt = this._findPartPoint(['chamber_bolt'], [0.05, 0.05, -0.45]) || this.modelCenter;
+      const pGillL = this._findPartPoint(['beast_head_armor'], [0.22, 0.05, 0.46]) || this.modelCenter;
+      const pGillR = this._findPartPoint(['beast_head_armor'], [0.22, 0.05, -0.46]) || this.modelCenter;
 
-      orientJet(this.thorCryoJets.ventL,   pRecL, new THREE.Vector3(0.82, 0.46, 0.38),  ventJets);
-      orientJet(this.thorCryoJets.ventR,   pRecR, new THREE.Vector3(0.82, 0.46, -0.38), ventJets);
-      orientJet(this.thorCryoJets.magwell, pMag,  new THREE.Vector3(0.32, -0.88, 0.18), seamHiss);
-      orientJet(this.thorCryoJets.chamber, pBolt, new THREE.Vector3(0.45, 0.34, -0.82), ventJets);
-      orientJet(this.thorCryoJets.muzzle,  pMuz,  new THREE.Vector3(-0.92, 0.34, 0.04), muzzlePlume);
+      orientJet(this.thorCryoJets.ventL,   pRecL,  new THREE.Vector3(0.68, 0.34, 0.65),  ventPuff);
+      orientJet(this.thorCryoJets.chamber, pBolt,  new THREE.Vector3(0.55, 0.24, -0.80), chamberPuff);
+      orientJet(this.thorCryoJets.gillL,   pGillL, new THREE.Vector3(0.52, 0.18, 0.84),  ventPuff * 0.85);
+      orientJet(this.thorCryoJets.gillR,   pGillR, new THREE.Vector3(0.52, 0.18, -0.84), ventPuff * 0.85);
     } else {
       this.thorCryoGroup.visible = false;
     }

@@ -168,7 +168,7 @@ void main() {
 }
 `;
 
-// 1. M4A1-Thor: Dual-layer rotating electric-blue plasma reactor vortex disc
+// 1. M4A1-Thor: Authentic CF Sapphire Circular Reactor ("雷神之眼") — deep cobalt glass interior + rotating electric blue arcs
 const THOR_REACTOR_FRAG = `
 uniform float uTime;
 uniform float uBoost;
@@ -181,30 +181,30 @@ void main() {
   if (r > 1.0) discard;
   float a = atan(p.y, p.x);
 
-  // Outer rotating plasma ring: 3 bright electric arcs chasing clockwise
-  float outerMask = exp(-pow((r - 0.81) / 0.105, 2.0));
-  float arcFlow = pow(0.5 + 0.5 * sin(a * 3.0 - uTime * 4.4), 2.2);
-  float arcFine = 0.65 + 0.35 * sin(a * 9.0 - uTime * 9.5 + sin(r * 18.0));
+  // Crisp glowing electric-blue circular outer ring with 3 high-voltage arcs chasing clockwise
+  float outerMask = exp(-pow((r - 0.83) / 0.088, 2.0));
+  float arcFlow = pow(0.5 + 0.5 * sin(a * 3.0 - uTime * 4.8), 2.4);
+  float arcFine = 0.65 + 0.35 * sin(a * 9.0 - uTime * 10.5 + sin(r * 16.0));
 
-  // Inner counter-rotating liquid-plasma spiral turbine
-  float innerMask = smoothstep(0.74, 0.52, r) * smoothstep(0.08, 0.24, r);
-  float spiral = pow(0.5 + 0.5 * sin(a * 4.0 + r * 11.0 + uTime * 4.8), 2.4);
+  // Deep glossy sapphire-glass inner turbine (dark blue optical center so it NEVER washes out solid white!)
+  float innerMask = smoothstep(0.72, 0.44, r) * smoothstep(0.14, 0.34, r);
+  float spiral = pow(0.5 + 0.5 * sin(a * 4.0 + r * 9.0 + uTime * 4.2), 2.8);
 
-  // Pulsing electric sapphire core + expanding overdrive ripple
-  float core = exp(-pow(r / 0.26, 2.0)) * (0.68 + 0.32 * sin(uTime * 5.2));
-  float rippleR = fract(uTime * 0.85);
-  float ripple = exp(-pow((r - rippleR * 0.92) / 0.055, 2.0)) * (1.0 - rippleR) * (0.45 + uBoost * 0.95);
+  // Subtle cobalt inner lens sheen + overdrive pulse ring
+  float core = exp(-pow(r / 0.24, 2.0)) * (0.35 + 0.25 * sin(uTime * 4.8) + uBoost * 0.45);
+  float rippleR = fract(uTime * 0.90);
+  float ripple = exp(-pow((r - rippleR * 0.90) / 0.048, 2.0)) * (1.0 - rippleR) * (0.25 + uBoost * 0.85);
 
-  float energy = outerMask * (0.35 + 1.05 * arcFlow * arcFine)
-               + innerMask * spiral * 0.78
-               + core * 0.88
+  float energy = outerMask * (0.48 + 1.05 * arcFlow * arcFine)
+               + innerMask * spiral * 0.65
+               + core * 0.72
                + ripple;
 
-  vec3 deepBlue = vec3(0.05, 0.45, 1.0);
-  vec3 cyanHot = vec3(0.68, 0.94, 1.0);
-  vec3 col = mix(deepBlue, cyanHot, clamp(energy * 0.62, 0.0, 1.0));
-  float alpha = clamp(energy * 0.85 * uIntensity * (1.0 + uBoost * 0.45), 0.0, 0.96);
-  gl_FragColor = vec4(col * (1.35 + uBoost * 0.55), alpha);
+  vec3 royalBlue = vec3(0.02, 0.36, 1.00);
+  vec3 electricCyan = vec3(0.32, 0.84, 1.00);
+  vec3 col = mix(royalBlue, electricCyan, clamp(energy * 0.48, 0.0, 1.0));
+  float alpha = clamp(energy * 0.82 * uIntensity * (1.0 + uBoost * 0.35), 0.0, 0.94);
+  gl_FragColor = vec4(col * (1.28 + uBoost * 0.42), alpha);
 }
 `;
 
@@ -521,17 +521,27 @@ export class LivingWeaponEnergy {
     if (!this.enabled || !this.parts.length) return;
 
     if (this.presetKey === 'thor') {
-      const box = this._findPartBox(['reactor_ring', 'reactor_lens']);
-      if (box) {
-        const c = new THREE.Vector3();
-        const sz = new THREE.Vector3();
-        box.getCenter(c);
-        box.getSize(sz);
-        const rad = Math.max(sz.x, sz.y) * 0.52;
-        this.thorReactorDisc.position.set(c.x, c.y, box.max.z + 0.0007);
-        this.thorReactorDisc.scale.setScalar(rad / 0.0155);
-        this.thorReactorDisc.visible = true;
-        this.sharedUniforms.uReactorRel.value.copy(c).sub(this.sharedUniforms.uLivingCenter.value);
+      const part = this.parts.find((p) => p.visible && (p.name.toLowerCase().includes('reactor_ring') || p.name.toLowerCase().includes('reactor_lens')));
+      if (part) {
+        const box = new THREE.Box3().setFromObject(part.obj);
+        if (!box.isEmpty()) {
+          const c = new THREE.Vector3();
+          const sz = new THREE.Vector3();
+          box.getCenter(c);
+          box.getSize(sz);
+          const q = new THREE.Quaternion();
+          part.obj.getWorldQuaternion(q);
+          const nrmZ = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+          if (!part.obj.geometry.boundingBox) part.obj.geometry.computeBoundingBox();
+          const lsz = new THREE.Vector3();
+          part.obj.geometry.boundingBox.getSize(lsz);
+          const rad = Math.max(lsz.x, lsz.y) * 0.50;
+          this.thorReactorDisc.position.copy(c).addScaledVector(nrmZ, lsz.z * 0.5 + 0.0008);
+          this.thorReactorDisc.quaternion.copy(q);
+          this.thorReactorDisc.scale.setScalar(rad / 0.0155);
+          this.thorReactorDisc.visible = true;
+          this.sharedUniforms.uReactorRel.value.copy(c).sub(this.sharedUniforms.uLivingCenter.value);
+        }
       }
     } else if (this.presetKey === 'modao') {
       // V5.5 authentic per-shard luminescence ("每个碎片发光撑起来，不要外包假光罩/飘带"):

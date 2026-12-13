@@ -101,25 +101,26 @@ function buildSoftStudioEnvironment(pmremGenerator) {
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color(0x06080d);
 
-  // 1. High-contrast 360° vertical-gradient Studio Reflection Dome (matches Blender Generated-Z ColorRamp)
+  // 1. High-contrast 360° vertical-gradient Studio Reflection Dome (1:1 port of hero_weapon_lookdev.py)
+  // Crisp alternating obsidian channels + razor-bright overhead & horizon bands make satin chrome & titanium gleam like liquid metal
   const domeCanvas = document.createElement('canvas');
   domeCanvas.width = 64;
   domeCanvas.height = 512;
   const ctx = domeCanvas.getContext('2d');
   // Canvas y=0 is zenith (Z=1.0), y=512 is nadir (Z=0.0)
   const g = ctx.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0.00, '#18202c'); // dark cool studio ceiling
-  g.addColorStop(0.13, '#101520');
-  g.addColorStop(0.18, '#090c12'); // sharp dark contrast border
-  g.addColorStop(0.21, '#f8fbff'); // razor-crisp 360° overhead bright strip (Z~0.79)
-  g.addColorStop(0.25, '#d8e6fb');
-  g.addColorStop(0.29, '#080b11'); // deep obsidian contrast channel (carves liquid-chrome specular!)
-  g.addColorStop(0.45, '#070a10');
-  g.addColorStop(0.50, '#eef5ff'); // crisp narrow 360° horizon silver strip (Z~0.48)
-  g.addColorStop(0.53, '#c8daf5');
-  g.addColorStop(0.58, '#080b11'); // deep dark transition below horizon
-  g.addColorStop(0.80, '#0c1018'); // dark slate lower studio
-  g.addColorStop(1.00, '#111620');
+  g.addColorStop(0.00, '#2a3548'); // subtle cool ceiling
+  g.addColorStop(0.11, '#121824');
+  g.addColorStop(0.17, '#06080e'); // deep obsidian contrast border
+  g.addColorStop(0.205, '#ffffff'); // razor-crisp 360° overhead liquid-silver strip (Z~0.79)
+  g.addColorStop(0.245, '#e8f1ff');
+  g.addColorStop(0.285, '#070a11'); // deep dark contrast channel (carves crisp chrome specular!)
+  g.addColorStop(0.44, '#080c14');
+  g.addColorStop(0.495, '#f6faff'); // sharp 360° horizon silver strip (Z~0.49)
+  g.addColorStop(0.525, '#cfe0fa');
+  g.addColorStop(0.57, '#070a10'); // deep lower contrast band
+  g.addColorStop(0.78, '#101622'); // subtle lower bounce
+  g.addColorStop(1.00, '#161d2a');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 512);
 
@@ -129,7 +130,7 @@ function buildSoftStudioEnvironment(pmremGenerator) {
 
   const domeMat = new THREE.MeshBasicMaterial({
     map: domeTex,
-    color: new THREE.Color(1.35, 1.38, 1.44),
+    color: new THREE.Color(1.85, 1.90, 1.98),
     side: THREE.BackSide
   });
   const domeMesh = new THREE.Mesh(new THREE.SphereGeometry(24, 64, 32), domeMat);
@@ -147,18 +148,18 @@ function buildSoftStudioEnvironment(pmremGenerator) {
     envScene.add(mesh);
   };
 
-  // Overhead narrow longitudinal key strip (paints liquid-silver streak along barrel, dragon crest & rails)
-  addPanel(16, 1.9, [0, 8.6, 1.0], [0, 0, 0], 0xf8fbff, 3.25);
-  // Front-Left narrow cool-silver fill strip (clean gleaming side reflections on dragon head & receiver)
-  addPanel(11.5, 2.2, [-2.5, 2.6, 9.2], [0, 0, 0], 0xedf5ff, 2.35);
-  // Rear-Right cool-ice rim strip (carves sharp silhouette highlights & lights right chamber/stock)
-  addPanel(12.0, 1.9, [2.8, 3.2, -9.0], [0, 0, 0], 0xe2f0ff, 2.65);
-  // Right-Front warm champagne gold accent strip (brings Hurricane Dragon & Lucia 24K gold to life)
-  addPanel(7.5, 2.0, [9.0, 2.8, 4.6], [0, 0, 0], 0xfff0d2, 2.15);
+  // Overhead narrow longitudinal key strip (paints liquid-silver streak along barrel, dragon crest & rails!)
+  addPanel(18, 2.2, [0, 8.2, 1.4], [0, 0, 0], 0xf8fbff, 4.40);
+  // Front-Left cool-silver fill strip (reveals sculpted titanium scales, linkages & receiver chamfers cleanly)
+  addPanel(13.0, 2.6, [-2.2, 2.4, 8.8], [0, 0, 0], 0xedf5ff, 3.10);
+  // Rear-Right cool-ice rim strip (carves bright silhouette highlights & lights right chamber/stock)
+  addPanel(13.5, 2.2, [2.6, 3.0, -8.6], [0, 0, 0], 0xe0efff, 3.45);
+  // Right-Front warm champagne accent strip (keeps Hurricane Dragon & Lucia 24K gold rich & gleaming)
+  addPanel(8.0, 2.1, [8.8, 2.8, 4.4], [0, 0, 0], 0xfff0d2, 2.45);
   // Left-Front cool bevel accent strip (highlights barrel fluting, suppressor & optic chamfers)
-  addPanel(7.0, 1.9, [-9.2, 2.2, 3.6], [0, 0, 0], 0xd8e8ff, 1.85);
-  // Subtle lower studio bounce card (clean under-bevel & optic hardcoat readability without washing blacks)
-  addPanel(14, 6.5, [0, -6.5, 1.5], [0, 0, 0], 0x2c3545, 0.90);
+  addPanel(7.5, 2.0, [-8.8, 2.2, 3.6], [0, 0, 0], 0xd8eaff, 2.25);
+  // Subtle lower bounce strip (gives lower jaw blade, receiver undersides & magwell metallic definition)
+  addPanel(15, 5.5, [0, -6.2, 2.2], [0, 0, 0], 0x4b5870, 1.25);
 
   // sigma = 0.0 preserves razor-sharp mirror/satin reflections at low roughness (zero artificial haze!)
   const rt = pmremGenerator.fromScene(envScene, 0.0);
@@ -194,6 +195,12 @@ scene.add(fillLight);
 
 const rimLight = new THREE.DirectionalLight(0xffebd0, 0.70);
 scene.add(rimLight);
+
+// Localized tight-radius physical sapphire core accent lights for M4A1-Thor
+// (Bounces genuine electric sapphire blue onto neighboring chrome linkages & dragon scales just like Blender Cycles!)
+const thorReactorLight = new THREE.PointLight(0x1688ff, 0.0, 0.24, 2.0);
+const thorEyesLight = new THREE.PointLight(0x28a0ff, 0.0, 0.20, 2.0);
+scene.add(thorReactorLight, thorEyesLight);
 
 // Ground shadow + subtle scale grid
 const floorGroup = new THREE.Group();
@@ -317,7 +324,10 @@ const state = {
   animPlaying: false,
   animProgress: 0.0,      // 0..1 scrubbable progress
   animCycleSec: 6.5,      // duration of procedural inspect showcase loop
-  animStageText: '待机展示'
+  animStageText: '待机展示',
+  weaponAnimQuat: new THREE.Quaternion(),
+  weaponAnimOffset: new THREE.Vector3(),
+  thorArcSurge: 0.0
 };
 
 const clayMaterial = new THREE.MeshStandardMaterial({
@@ -444,10 +454,16 @@ function applyMode(modeKey) {
 // ---------------------------------------------------------------------------
 function getPartTargetWorldCenter(part) {
   const spread = state.modelRadius * 0.72 * state.explode;
-  return part.restCenterWorld
+  // Compose rigid whole-weapon animation gesture (e.g. M4A1-Thor FPS reload tilt & slam kick) around modelCenter
+  const rel = part.restCenterWorld
     .clone()
     .addScaledVector(part.explodeDir, spread)
     .add(part.animOffset)
+    .sub(state.modelCenter);
+  rel.applyQuaternion(state.weaponAnimQuat);
+  return rel
+    .add(state.modelCenter)
+    .add(state.weaponAnimOffset)
     .add(part.manualOffset);
 }
 
@@ -463,8 +479,8 @@ function applyCompositePartTransforms() {
     const obj = part.obj;
     const targetCenterWorld = getPartTargetWorldCenter(part);
 
-    // Total world-space rotation around this part's own geometric centroid
-    totalWorldRot.copy(part.manualQuat).multiply(part.animQuat);
+    // Total world-space rotation: manual drag -> whole-weapon reload gesture -> local part anim
+    totalWorldRot.copy(part.manualQuat).multiply(state.weaponAnimQuat).multiply(part.animQuat);
 
     if (obj.parent) {
       obj.parent.getWorldQuaternion(parentWorldQuat);
@@ -549,6 +565,11 @@ function setAnimProgress(t) {
     const presetKey = detectWeaponPreset(state.activeAsset);
     const info = evaluateInspectTimeline(presetKey, state.parts, state.animProgress);
     state.animStageText = (presetKey !== 'modao' && state.animProgress <= 0.001) ? '待机展示' : info.stageLabel;
+    if (info.weaponQuat) state.weaponAnimQuat.copy(info.weaponQuat);
+    else state.weaponAnimQuat.identity();
+    if (info.weaponOffset) state.weaponAnimOffset.copy(info.weaponOffset);
+    else state.weaponAnimOffset.set(0, 0, 0);
+    state.thorArcSurge = info.thorState ? (info.thorState.arcSurge || 0) : 0;
     energyFx.setAnimBoost(info.fxBoost);
     energyFx.setModaoState(info.modaoState || null);
     energyFx.setThorState(info.thorState || null);
@@ -987,8 +1008,17 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
+        const isThorPbr = (m.name || '').includes('M4A1_Thor');
         if ('envMapIntensity' in m) {
-          m.envMapIntensity = 1.08;
+          // Boost liquid-chrome IBL reflection contrast on M4A1-Thor metallic chrome armor (matches v5_baked4k!)
+          m.envMapIntensity = isThorPbr ? 1.65 : 1.08;
+        }
+        if (isThorPbr) {
+          // Tighten metallic satin roughness while keeping clearcoat off so matte black grip/mag/suppressor stay deep obsidian!
+          if (typeof m.roughness === 'number') m.roughness = 0.86;
+          if ('clearcoat' in m) {
+            m.clearcoat = 0.0;
+          }
         }
         // Blender Cycles renders NEVER apply glTF-only ORM.R occlusionTexture on Principled BSDF
         // (clean artistic crevice shading is already baked inside BaseColor). Keeping aoMapIntensity=1.0
@@ -1711,6 +1741,36 @@ function animate() {
   energyFx.update(dt, camera);
   livingEnergy.update(dt);
   modaoShatter.update(dt);
+
+  // Sync localized electric sapphire core lights on M4A1-Thor (paints real blue bounce onto chrome scales & linkages!)
+  const isThorPbrActive = state.mode === 'pbr' && detectWeaponPreset(state.activeAsset) === 'thor' && state.parts.length > 0;
+  if (isThorPbrActive) {
+    const tNow = clock.elapsedTime;
+    const surge = state.thorArcSurge || 0;
+    const reactPart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('reactor_ring'));
+    const eyePart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('dragon_eyes_glow'));
+    if (reactPart) {
+      const rb = new THREE.Box3().setFromObject(reactPart.obj);
+      const rc = new THREE.Vector3();
+      rb.getCenter(rc);
+      thorReactorLight.position.set(rc.x, rc.y + 0.004, rb.max.z + 0.018);
+      thorReactorLight.intensity = (0.42 + 0.10 * Math.sin(tNow * 3.8) + surge * 0.45) * Math.max(0.5, state.fxIntensity);
+    } else {
+      thorReactorLight.intensity = 0;
+    }
+    if (eyePart) {
+      const eb = new THREE.Box3().setFromObject(eyePart.obj);
+      const ec = new THREE.Vector3();
+      eb.getCenter(ec);
+      thorEyesLight.position.set(ec.x, ec.y + 0.008, ec.z + 0.042);
+      thorEyesLight.intensity = (0.28 + 0.08 * Math.sin(tNow * 4.5 + 1.2) + surge * 0.38) * Math.max(0.5, state.fxIntensity);
+    } else {
+      thorEyesLight.intensity = 0;
+    }
+  } else {
+    thorReactorLight.intensity = 0;
+    thorEyesLight.intensity = 0;
+  }
 
   if (state.bloomEnabled && state.mode === 'pbr') {
     // Pass 1: Pure Emissive + Weapon VFX Selective Bloom (mask metal & gizmo out -> zero glare)

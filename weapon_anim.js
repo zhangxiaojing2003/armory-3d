@@ -41,45 +41,53 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   let fxBoost = 0;
 
   if (presetKey === 'thor') {
-    // 1:1 port of M4A1-Thor V5 reload & 3-way cryogenic vent showcase (`m4a1_thor_v5_reload_vfx_showcase_v2.mp4`):
-    //  0%–35%: Mag release tilt + seam cryo hiss
-    // 35%–52%: Hard mag slam upward recoil + overload electric blue arcs
-    // 52%–82%: 3-way swept cryogenic steam jets + right open-bolt chamber blast + muzzle cryo plume
-    // 82%–100%: Bolt closes & reactor returns to steady combat ready
-    const magPull = pulse(t, 0.03, 0.16, 0.30, 0.42);
-    // Sharp upward slam recoil right when the magazine locks home at t=0.42..0.52
-    const slamKick = pulse(t, 0.40, 0.44, 0.46, 0.54);
-    const boltPull = pulse(t, 0.54, 0.62, 0.72, 0.84);
+    // Authentic CF / CFHD M4A1-雷神 Tactical Reload Choreography:
+    //  0%–28%: Tactical tilt (+11° roll / +5° pitch) + brisk magazine drop out of magwell
+    // 28%–48%: Fast magazine slam upward into magwell + crisp tactile lock-in recoil kick + Reactor Eye blue surge
+    // 48%–76%: Right-side bolt rack & release + iconic CF side-vent pneumatic cooling gas hiss ("嘶——")
+    // 76%–100%: Smooth level-out back to proud combat ready stance with contour-hugging sapphire arcs
+    const tiltEnv = pulse(t, 0.02, 0.14, 0.72, 0.90);
+    const magPull = pulse(t, 0.05, 0.18, 0.28, 0.40);
+    // Sharp upward lock-in slam recoil right as the magazine seats home at t = 0.39..0.49
+    const slamKick = pulse(t, 0.38, 0.415, 0.435, 0.51);
+    const boltPull = pulse(t, 0.50, 0.57, 0.65, 0.75);
+    const boltKick = pulse(t, 0.71, 0.74, 0.76, 0.82);
 
-    const seamHiss = Math.max(pulse(t, 0.08, 0.18, 0.36, 0.48) * 0.75, pulse(t, 0.44, 0.52, 0.70, 0.82));
-    const ventJets = pulse(t, 0.46, 0.54, 0.72, 0.86);
-    const muzzlePlume = pulse(t, 0.56, 0.64, 0.74, 0.88);
-    const arcSurge = Math.max(slamKick * 0.95, ventJets * 0.85, boltPull * 0.75);
+    // Classic CF M4A1-Thor pneumatic cooling vents fire sharply right as mag locks & bolt racks (44%–78%)
+    const ventPuff = Math.max(pulse(t, 0.41, 0.46, 0.52, 0.60) * 0.55, pulse(t, 0.52, 0.58, 0.68, 0.80));
+    const chamberPuff = pulse(t, 0.52, 0.58, 0.68, 0.79);
+    const arcSurge = Math.max(slamKick * 0.95, ventPuff * 0.88, boltPull * 0.70);
 
-    if (t < 0.36) stageLabel = '战术卸匣 · 弹匣井寒气泄压';
-    else if (t < 0.52) stageLabel = '重击拍匣 · 高压电弧过载';
-    else if (t < 0.84) stageLabel = '三向冷气喷射 · 枪机拉栓排压';
-    else stageLabel = '闭锁充能 · 雷神待机';
+    if (t < 0.28) stageLabel = '战术倾枪 · 快速卸匣';
+    else if (t < 0.48) stageLabel = '迅疾拍匣 · 雷神之眼过载';
+    else if (t < 0.78) stageLabel = '拉栓上膛 · 侧孔高压喷气';
+    else stageLabel = '雷神归位 · 蓝电蓄能待机';
 
     fxBoost = arcSurge;
-    const kickY = 0.011 * slamKick;
+
+    // Whole-weapon FPS tactical reload gesture (rotates all 21 parts & decals rigidly around modelCenter!)
+    const rollX = 0.19 * tiltEnv; // tilts left reactor face slightly upward toward viewer
+    const pitchZ = -0.07 * tiltEnv - 0.065 * slamKick + 0.025 * boltKick; // muzzle-up slam recoil (-Z pitches -X up!)
+    const yawY = -0.06 * tiltEnv;
+    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawY, pitchZ, 'YXZ'));
+    const weaponOffset = new THREE.Vector3(0.008 * boltKick, 0.011 * slamKick + 0.006 * tiltEnv, 0);
 
     for (const p of parts) {
       if (matchName(p, ['curved_magazine'])) {
-        p.animOffset.set(-0.022 * magPull, -0.142 * magPull + kickY, 0);
-        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.18 * magPull);
+        // Drops cleanly along tilted magwell axis & angles gently forward
+        p.animOffset.set(-0.020 * magPull, -0.138 * magPull, 0);
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.16 * magPull);
       } else if (matchName(p, ['chamber_bolt'])) {
-        // Stays 100% cleanly inside the right ejection port (45 mm travel)
-        p.animOffset.set(0.045 * boltPull, kickY, 0);
-      } else {
-        // Rigid whole-rifle subtle slam kick (pure translation keeps all 21 parts 100% locked!)
-        if (kickY > 0) p.animOffset.set(0, kickY, 0);
+        // Crisp 44 mm bolt rack staying 100% cleanly inside the right ejection port
+        p.animOffset.set(0.044 * boltPull, 0, 0);
       }
     }
     return {
       stageLabel,
       fxBoost,
-      thorState: { seamHiss, ventJets, muzzlePlume, arcSurge }
+      weaponQuat,
+      weaponOffset,
+      thorState: { ventPuff, chamberPuff, arcSurge }
     };
   }
 
