@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -221,12 +222,17 @@ scene.add(floorGroup);
 // Pass 2 (finalComposer): renders clean anti-glare PBR scene and additively composites Pass 1 glow + ACES tone mapping
 const renderPass = new RenderPass(scene, camera);
 
+// Half-resolution Selective Bloom composer cuts GPU fillrate by 4x with identical smooth halo!
+const bloomW = Math.max(256, Math.floor(window.innerWidth * 0.5));
+const bloomH = Math.max(256, Math.floor(window.innerHeight * 0.5));
 const bloomComposer = new EffectComposer(renderer);
+bloomComposer.setPixelRatio(1);
+bloomComposer.setSize(bloomW, bloomH);
 bloomComposer.renderToScreen = false;
 bloomComposer.addPass(renderPass);
 
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  new THREE.Vector2(bloomW, bloomH),
   0.42,  // smooth emissive/arc glow strength
   0.42,  // tight refined halo
   0.18   // low threshold is completely safe because metallic specular is 100% masked out of this pass!
@@ -327,7 +333,10 @@ const state = {
   animStageText: '待机展示',
   weaponAnimQuat: new THREE.Quaternion(),
   weaponAnimOffset: new THREE.Vector3(),
-  thorArcSurge: 0.0
+  thorArcSurge: 0.0,
+  hasEmissiveMaterials: false,
+  activePreset: 'optic',
+  loadSeq: 0
 };
 
 const clayMaterial = new THREE.MeshStandardMaterial({
@@ -345,9 +354,98 @@ const clayWireBase = new THREE.MeshStandardMaterial({
   polygonOffsetUnits: 1
 });
 
+// Wire local Draco WASM decoder directly into GLTFLoader (zero external CDN latency!)
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('./three/examples/jsm/libs/draco/gltf/');
+dracoLoader.setDecoderConfig({ type: 'wasm' });
+dracoLoader.preload();
+
 const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
 const fbxLoader = new FBXLoader();
 const texLoader = new THREE.TextureLoader();
+
+// In-memory LRU binary cache (makes switching back to visited or prefetched models instantaneous!)
+const MAX_BUFFER_CACHE_BYTES = 80 * 1024 * 1024;
+const modelBufferCache = new Map(); // url -> ArrayBuffer
+let modelBufferCacheBytes = 0;
+
+function putCachedBuffer(url, buf) {
+  if (!buf || buf.byteLength > MAX_BUFFER_CACHE_BYTES * 0.6) return;
+  if (modelBufferCache.has(url)) {
+    modelBufferCacheBytes -= modelBufferCache.get(url).byteLength;
+    modelBufferCache.delete(url);
+  }
+  while (modelBufferCacheBytes + buf.byteLength > MAX_BUFFER_CACHE_BYTES && modelBufferCache.size > 0) {
+    const oldestKey = modelBufferCache.keys().next().value;
+    modelBufferCacheBytes -= modelBufferCache.get(oldestKey).byteLength;
+    modelBufferCache.delete(oldestKey);
+  }
+  modelBufferCache.set(url, buf);
+  modelBufferCacheBytes += buf.byteLength;
+}
+
+function getAssetFetchUrl(asset, cacheBustUrl = null) {
+  if (cacheBustUrl) return cacheBustUrl;
+  const raw = asset.model_url || asset.glb_url;
+  if (state.publicStatic || !asset.mtime) return raw;
+  const sep = raw.includes('?') ? '&' : '?';
+  return `${raw}${sep}v=${Math.round(asset.mtime)}`;
+}
+
+async function fetchArrayBufferWithProgress(url, onProgress, signal) {
+  if (modelBufferCache.has(url)) {
+    const cached = modelBufferCache.get(url);
+    // Refresh LRU order
+    modelBufferCache.delete(url);
+    modelBufferCache.set(url, cached);
+    return cached;
+  }
+  const resp = await fetch(url, { signal, cache: 'force-cache' });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  const total = parseInt(resp.headers.get('content-length') || '0', 10) || 0;
+  if (!resp.body || !resp.body.getReader) {
+    const buf = await resp.arrayBuffer();
+    putCachedBuffer(url, buf);
+    return buf;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    if (onProgress) onProgress(loaded, total);
+  }
+  const out = new Uint8Array(loaded);
+  let offset = 0;
+  for (const ch of chunks) {
+    out.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  const buf = out.buffer;
+  putCachedBuffer(url, buf);
+  return buf;
+}
+
+function prefetchNextAsset(currentAsset) {
+  if (!state.assets.length || !currentAsset) return;
+  const glbs = state.assets.filter((a) => a.format === 'glb' && a.id !== currentAsset.id);
+  const next = glbs[0];
+  if (!next) return;
+  const url = getAssetFetchUrl(next);
+  if (modelBufferCache.has(url)) return;
+  const runPrefetch = () => {
+    fetchArrayBufferWithProgress(url, null, undefined).catch(() => {});
+  };
+  if ('requestIdleCallback' in window) {
+    window.requestIdleCallback(runPrefetch, { timeout: 2500 });
+  } else {
+    setTimeout(runPrefetch, 1200);
+  }
+}
 const clock = new THREE.Clock();
 let toastTimer = null;
 
@@ -417,6 +515,17 @@ function applyBloom() {
   elBloomVal.textContent = state.bloomStrength.toFixed(2);
 }
 
+function ensurePartWireframe(part) {
+  if (part.wireObj || !part.obj || !part.obj.geometry) return part.wireObj;
+  const wfGeo = new THREE.WireframeGeometry(part.obj.geometry);
+  const wfMat = new THREE.LineBasicMaterial({ color: 0x1b2432, transparent: true, opacity: 0.72 });
+  const wf = new THREE.LineSegments(wfGeo, wfMat);
+  wf.visible = false;
+  part.obj.add(wf);
+  part.wireObj = wf;
+  return wf;
+}
+
 function applyMode(modeKey) {
   state.mode = modeKey;
   document.querySelectorAll('#seg-mode button').forEach((btn) => {
@@ -432,6 +541,9 @@ function applyMode(modeKey) {
       part.isModaoShards && modaoShatter.active &&
       (modaoShatter.lastState.shatter > 0.005 || modaoShatter.lastState.hoverTremble > 0.005)
     );
+    if (modeKey === 'wire' && !isTransparentDecal) {
+      ensurePartWireframe(part);
+    }
     if (part.wireObj) part.wireObj.visible = (modeKey === 'wire') && part.visible && !isTransparentDecal && !isShatteredModao;
     if (modeKey === 'pbr') {
       part.obj.visible = part.visible && !hideDecalExploded;
@@ -970,7 +1082,9 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   state.modelRadius = Math.max(0.02, sphere.radius);
   state.modelCenter.copy(sphere.center);
 
-  // Inspect meshes, tune glass/emissives, build explosion vectors & wireframes
+  // Reset emissive flag before traversing new model
+  state.hasEmissiveMaterials = false;
+  // Inspect meshes, tune glass/emissives, build explosion vectors (lazy wireframes)
   let totalTris = 0;
   let idx = 0;
   const modelCenterWorld = sphere.center.clone();
@@ -1056,11 +1170,8 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     obj.getWorldQuaternion(origWorldQuat);
     const pivotInLocal = obj.worldToLocal(restCenterWorld.clone());
 
-    const wfGeo = new THREE.WireframeGeometry(obj.geometry);
-    const wfMat = new THREE.LineBasicMaterial({ color: 0x1b2432, transparent: true, opacity: 0.72 });
-    const wf = new THREE.LineSegments(wfGeo, wfMat);
-    wf.visible = (state.mode === 'wire');
-    obj.add(wf);
+    // Lazy wireframe: skip building WireframeGeometry on load (saves 1-3s main-thread stall on high-poly models!)
+    const wf = null;
 
     let bloomMat = null;
     let partClayMat = null;
@@ -1077,6 +1188,9 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
     }
     if (!isModaoShards) {
       bloomMat = makeBloomOnlyMaterial(obj.material);
+      if (bloomMat !== darkOccluderMat && bloomMat !== invisibleBloomMat) {
+        state.hasEmissiveMaterials = true;
+      }
       installLivingEmissiveShader(obj.material, livingEnergy.sharedUniforms, false);
       installLivingEmissiveShader(bloomMat, livingEnergy.sharedUniforms, true);
     }
@@ -1110,6 +1224,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
 
   // Bind weapon-specific VFX & real-time living energy shaders BEFORE applying initial timeline frame
   const detectedFx = detectWeaponPreset(asset);
+  state.activePreset = detectedFx;
   energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
   livingEnergy.bindModel(state.parts, state.modelCenter, detectedFx);
 
@@ -1153,10 +1268,21 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
 
   elLoading.classList.remove('visible');
   document.body.dataset.ready = 'true';
+  prefetchNextAsset(asset);
 }
+
+let _activeAbortController = null;
 
 function loadAsset(asset, opts = {}) {
   const { preserveCamera = false, cacheBustUrl = null } = opts;
+  const seq = ++state.loadSeq;
+  if (_activeAbortController) {
+    _activeAbortController.abort();
+    _activeAbortController = null;
+  }
+  const abortCtrl = new AbortController();
+  _activeAbortController = abortCtrl;
+
   state.activeAsset = asset;
   updateActionButtons(asset, preserveCamera);
 
@@ -1164,20 +1290,16 @@ function loadAsset(asset, opts = {}) {
     btn.classList.toggle('active', btn.dataset.id === asset.id);
   });
 
+  const baseUrl = getAssetFetchUrl(asset, cacheBustUrl);
+  const isCached = modelBufferCache.has(baseUrl);
   if (!preserveCamera) {
-    elLoading.textContent = `正在加载 ${asset.name}...`;
+    elLoading.textContent = isCached ? `极速切换 ${asset.name}...` : `正在加载 ${asset.name}...`;
     elLoading.classList.add('visible');
   }
   document.body.dataset.ready = 'false';
 
-  const baseUrl = cacheBustUrl || (state.publicStatic ? (asset.model_url || asset.glb_url) : `${asset.model_url || asset.glb_url}?t=${Date.now()}`);
-  const onProgress = (xhr) => {
-    if (!preserveCamera && xhr && xhr.lengthComputable && xhr.total > 0) {
-      const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-      elLoading.textContent = `正在加载 ${asset.name} · ${pct}%`;
-    }
-  };
   const onError = (err) => {
+    if (seq !== state.loadSeq || err?.name === 'AbortError') return;
     console.error('Model load failed:', err);
     elLoading.classList.remove('visible');
     showToast(`模型加载失败：${err.message || err}`);
@@ -1197,17 +1319,48 @@ function loadAsset(asset, opts = {}) {
     }
     fbxLoader.load(
       baseUrl,
-      (fbxObj) => finalizeLoadedModel(fbxObj, fbxObj.animations || [], asset, preserveCamera),
-      onProgress,
+      (fbxObj) => {
+        if (seq !== state.loadSeq) return;
+        finalizeLoadedModel(fbxObj, fbxObj.animations || [], asset, preserveCamera);
+      },
+      (xhr) => {
+        if (!preserveCamera && xhr && xhr.lengthComputable && xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          elLoading.textContent = `正在加载 ${asset.name} · ${pct}% (${formatBytes(xhr.loaded)} / ${formatBytes(xhr.total)})`;
+        }
+      },
       onError
     );
   } else {
-    gltfLoader.load(
+    fetchArrayBufferWithProgress(
       baseUrl,
-      (gltf) => finalizeLoadedModel(gltf.scene, gltf.animations || [], asset, preserveCamera),
-      onProgress,
-      onError
-    );
+      (loaded, total) => {
+        if (preserveCamera || seq !== state.loadSeq) return;
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((loaded / total) * 100));
+          elLoading.textContent = `正在加载 ${asset.name} · ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`;
+        } else {
+          elLoading.textContent = `正在加载 ${asset.name} · ${formatBytes(loaded)}`;
+        }
+      },
+      abortCtrl.signal
+    )
+      .then((buffer) => {
+        if (seq !== state.loadSeq) return;
+        if (!preserveCamera) elLoading.textContent = `正在解析几何与贴图 · ${asset.name}...`;
+        // Slice buffer only if needed? parse() reads without mutating ArrayBuffer (except worker transfers in Draco)
+        // Pass a copy when Draco might transfer underlying buffer to WebWorker so LRU cache stays intact!
+        gltfLoader.parse(
+          buffer.slice(0),
+          '',
+          (gltf) => {
+            if (seq !== state.loadSeq) return;
+            finalizeLoadedModel(gltf.scene, gltf.animations || [], asset, preserveCamera);
+          },
+          onError
+        );
+      })
+      .catch(onError);
   }
 }
 
@@ -1273,25 +1426,36 @@ function buildDirectory(assets) {
 
 async function initApp() {
   let data = null;
-  try {
-    const staticRes = await fetch('./manifest.json', { cache: 'no-cache' });
-    if (staticRes.ok) {
-      const ct = staticRes.headers.get('content-type') || '';
-      if (ct.includes('json')) {
-        data = await staticRes.json();
-        if (data && data.mode === 'public_static') {
-          state.publicStatic = true;
-        }
-      }
-    }
-  } catch (_) {
-    // Fallback to local backend API
+  const isLocalHost = ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
+
+  if (isLocalHost) {
+    // Skip failing ./manifest.json 404 round-trip on local dev server!
+    try {
+      const res = await fetch('/api/assets');
+      if (res.ok) data = await res.json();
+    } catch (_) {}
   }
 
-  if (!state.publicStatic) {
+  if (!data) {
+    try {
+      const staticRes = await fetch('./manifest.json', { cache: 'no-cache' });
+      if (staticRes.ok) {
+        const ct = staticRes.headers.get('content-type') || '';
+        if (ct.includes('json')) {
+          data = await staticRes.json();
+          if (data && data.mode === 'public_static') {
+            state.publicStatic = true;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!data && !state.publicStatic) {
     const res = await fetch('/api/assets');
     data = await res.json();
-  } else {
+  }
+  if (state.publicStatic) {
     document.body.classList.add('public-mode');
     if (elLibraryTitle) elLibraryTitle.textContent = '武器展馆';
   }
@@ -1324,7 +1488,11 @@ async function initApp() {
     state._pendingAnim = Math.max(0, Math.min(1, parseFloat(wantAnim) || 0));
   }
 
-  let initial = state.assets.find((a) => a.id.toLowerCase().includes('thor')) || state.assets[0];
+  let initial =
+    state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v3')) ||
+    state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v2')) ||
+    state.assets.find((a) => a.id.toLowerCase().includes('thor')) ||
+    state.assets[0];
   if (wantAsset) {
     const match = state.assets.find((a) =>
       a.id.toLowerCase().includes(wantAsset.toLowerCase()) ||
@@ -1716,12 +1884,14 @@ elBtnRebuild.onclick = async () => {
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
+  const bw = Math.max(256, Math.floor(w * 0.5));
+  const bh = Math.max(256, Math.floor(h * 0.5));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  bloomComposer.setSize(w, h);
+  bloomComposer.setSize(bw, bh);
   finalComposer.setSize(w, h);
-  bloomPass.setSize(w, h);
+  bloomPass.setSize(bw, bh);
 });
 
 function animate() {
@@ -1743,7 +1913,7 @@ function animate() {
   modaoShatter.update(dt);
 
   // Sync localized electric sapphire core lights on M4A1-Thor (paints real blue bounce onto chrome scales & linkages!)
-  const isThorPbrActive = state.mode === 'pbr' && detectWeaponPreset(state.activeAsset) === 'thor' && state.parts.length > 0;
+  const isThorPbrActive = state.mode === 'pbr' && state.activePreset === 'thor' && state.parts.length > 0;
   if (isThorPbrActive) {
     const tNow = clock.elapsedTime;
     const surge = state.thorArcSurge || 0;
@@ -1772,7 +1942,8 @@ function animate() {
     thorEyesLight.intensity = 0;
   }
 
-  if (state.bloomEnabled && state.mode === 'pbr') {
+  const needsBloomPass = state.bloomEnabled && state.mode === 'pbr' && (state.hasEmissiveMaterials || state.fxEnabled);
+  if (needsBloomPass) {
     // Pass 1: Pure Emissive + Weapon VFX Selective Bloom (mask metal & gizmo out -> zero glare)
     const savedBg = scene.background;
     const savedFloor = floorGroup.visible;

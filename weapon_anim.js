@@ -40,6 +40,34 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   let stageLabel = '待机展示';
   let fxBoost = 0;
 
+  // Detect Marvel Asgardian melee relics (Stormbreaker / Mjolnir) vs CF M4A1-Thor rifle
+  const isAsgardianMelee = parts.some((p) => /stormbreaker|mjolnir|groot|axe_blade|hammer_poll/i.test(p.name || ''));
+
+  if (presetKey === 'thor' && isAsgardianMelee) {
+    // MCU Infinity War / Endgame Stormbreaker & Mjolnir Summon + Thunder Overcharge Choreography
+    const liftEnv = pulse(t, 0.04, 0.22, 0.78, 0.96);
+    const stormSurge = Math.max(pulse(t, 0.24, 0.42, 0.62, 0.80), pulse(t, 0.76, 0.84, 0.88, 0.95) * 0.65);
+    const spinYaw = smoothstep(0.16, 0.84, t) * Math.PI * 2.0;
+    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.014 * liftEnv;
+    const pitchTilt = -0.18 * liftEnv + Math.sin(t * Math.PI * 2.0) * 0.06 * liftEnv;
+
+    if (t < 0.24) stageLabel = '雷神唤斧 · 磁浮升空';
+    else if (t < 0.66) stageLabel = '阿斯加德雷暴 · 高压聚能';
+    else if (t < 0.86) stageLabel = '彩虹桥降临 · 环周巡检';
+    else stageLabel = '神兵归位 · 雷霆余韵';
+
+    fxBoost = stormSurge;
+    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.10 * liftEnv, spinYaw, pitchTilt, 'YXZ'));
+    const weaponOffset = new THREE.Vector3(0, 0.045 * liftEnv + hoverBob, 0);
+    return {
+      stageLabel,
+      fxBoost,
+      weaponQuat,
+      weaponOffset,
+      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge }
+    };
+  }
+
   if (presetKey === 'thor') {
     // Authentic CF / CFHD M4A1-雷神 Tactical Reload Choreography:
     //  0%–28%: Tactical tilt (+11° roll / +5° pitch) + brisk magazine drop out of magwell
