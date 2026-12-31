@@ -753,9 +753,14 @@ function setCameraView(view) {
   const r = Math.max(0.03, state.modelRadius);
   const c = state.modelCenter.clone();
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
-  const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * camera.aspect);
+  // Account for visible left/right desktop sidebars so wide weapons & hypercars NEVER clip behind sidebars!
+  const desktopSidebars = window.innerWidth > 900 ? 500 : 0;
+  const usableW = Math.max(360, window.innerWidth - desktopSidebars);
+  const usableH = Math.max(320, window.innerHeight - 110);
+  const effAspect = Math.min(camera.aspect, usableW / usableH);
+  const hFovRad = 2 * Math.atan(Math.tan(vFovRad * 0.5) * effAspect);
   const limitingFov = Math.min(vFovRad, hFovRad);
-  const dist = r / Math.sin(limitingFov * 0.5) * 1.18;
+  const dist = r / Math.sin(limitingFov * 0.5) * 1.24;
   state.baseCameraDist = dist;
 
   camera.near = Math.max(0.0005, dist * 0.002);
@@ -1912,29 +1917,50 @@ function animate() {
   livingEnergy.update(dt);
   modaoShatter.update(dt);
 
-  // Sync localized electric sapphire core lights on M4A1-Thor (paints real blue bounce onto chrome scales & linkages!)
-  const isThorPbrActive = state.mode === 'pbr' && state.activePreset === 'thor' && state.parts.length > 0;
-  if (isThorPbrActive) {
+  // Sync localized electric sapphire core lights on M4A1-Thor, Mjolnir & Stormbreaker
+  const isThorFamily = state.mode === 'pbr' && state.parts.length > 0 &&
+    (state.activePreset === 'thor' || state.activePreset === 'mjolnir' || state.activePreset === 'stormbreaker');
+  if (isThorFamily) {
     const tNow = clock.elapsedTime;
     const surge = state.thorArcSurge || 0;
-    const reactPart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('reactor_ring'));
-    const eyePart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('dragon_eyes_glow'));
-    if (reactPart) {
-      const rb = new THREE.Box3().setFromObject(reactPart.obj);
-      const rc = new THREE.Vector3();
-      rb.getCenter(rc);
-      thorReactorLight.position.set(rc.x, rc.y + 0.004, rb.max.z + 0.018);
-      thorReactorLight.intensity = (0.42 + 0.10 * Math.sin(tNow * 3.8) + surge * 0.45) * Math.max(0.5, state.fxIntensity);
+    if (state.activePreset === 'thor') {
+      const reactPart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('reactor_ring'));
+      const eyePart = state.parts.find((p) => p.visible && p.name.toLowerCase().includes('dragon_eyes_glow'));
+      if (reactPart) {
+        const rb = new THREE.Box3().setFromObject(reactPart.obj);
+        const rc = new THREE.Vector3();
+        rb.getCenter(rc);
+        thorReactorLight.position.set(rc.x, rc.y + 0.004, rb.max.z + 0.018);
+        thorReactorLight.intensity = (0.42 + 0.10 * Math.sin(tNow * 3.8) + surge * 0.45) * Math.max(0.5, state.fxIntensity);
+      } else {
+        thorReactorLight.intensity = 0;
+      }
+      if (eyePart) {
+        const eb = new THREE.Box3().setFromObject(eyePart.obj);
+        const ec = new THREE.Vector3();
+        eb.getCenter(ec);
+        thorEyesLight.position.set(ec.x, ec.y + 0.008, ec.z + 0.042);
+        thorEyesLight.intensity = (0.28 + 0.08 * Math.sin(tNow * 4.5 + 1.2) + surge * 0.38) * Math.max(0.5, state.fxIntensity);
+      } else {
+        thorEyesLight.intensity = 0;
+      }
+    } else if (state.fxEnabled) {
+      // Dynamic ice-blue Asgardian lightning relight hugging Mjolnir head / Stormbreaker blade!
+      const headPart = state.parts.find((p) => p.visible && /head_body|axe_blade|hammer_poll/i.test(p.name || ''));
+      if (headPart) {
+        const hb = new THREE.Box3().setFromObject(headPart.obj);
+        const hc = new THREE.Vector3();
+        hb.getCenter(hc);
+        thorReactorLight.position.set(hc.x, hc.y + 0.08, hc.z + 0.16);
+        thorReactorLight.intensity = (0.32 + 0.14 * Math.sin(tNow * 7.5) + surge * 0.55) * Math.max(0.5, state.fxIntensity);
+        thorEyesLight.position.set(hc.x, hc.y - 0.06, hc.z - 0.14);
+        thorEyesLight.intensity = (0.22 + 0.10 * Math.cos(tNow * 9.0) + surge * 0.40) * Math.max(0.5, state.fxIntensity);
+      } else {
+        thorReactorLight.intensity = 0;
+        thorEyesLight.intensity = 0;
+      }
     } else {
       thorReactorLight.intensity = 0;
-    }
-    if (eyePart) {
-      const eb = new THREE.Box3().setFromObject(eyePart.obj);
-      const ec = new THREE.Vector3();
-      eb.getCenter(ec);
-      thorEyesLight.position.set(ec.x, ec.y + 0.008, ec.z + 0.042);
-      thorEyesLight.intensity = (0.28 + 0.08 * Math.sin(tNow * 4.5 + 1.2) + surge * 0.38) * Math.max(0.5, state.fxIntensity);
-    } else {
       thorEyesLight.intensity = 0;
     }
   } else {

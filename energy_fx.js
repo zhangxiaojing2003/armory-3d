@@ -12,16 +12,24 @@ import * as THREE from 'three';
  */
 
 export const FX_PRESETS = {
-  thor:   { label: '雷神 · 高压电弧' },
-  modao:  { label: '魔刀 · 千刃紫芒' },
-  dragon: { label: '飓风之龙 · 龙炎喷射' },
-  lucia:  { label: '露西亚 · 明煌耀日' },
-  optic:  { label: '全息 · 激光扫描' }
+  mjolnir:      { label: '雷神之锤 · 阿斯加德雷暴' },
+  stormbreaker: { label: '风暴战斧 · 虹桥雷霆' },
+  thor:         { label: 'M4A1-雷神 · 高压电弧' },
+  chiron:       { label: '布加迪 · 展厅流光' },
+  tangdao:      { label: '阿赖耶 · 幽蓝灵能' },
+  modao:        { label: '魔刀 · 千刃紫芒' },
+  dragon:       { label: '飓风之龙 · 龙炎喷射' },
+  lucia:        { label: '露西亚 · 明煌耀日' },
+  optic:        { label: '全息 · 激光扫描' }
 };
 
 export function detectWeaponPreset(asset) {
   if (!asset) return 'optic';
   const key = `${asset.id || ''} ${asset.name || ''} ${asset.filename || ''}`.toLowerCase();
+  if (key.includes('mjolnir') || key.includes('雷神之锤')) return 'mjolnir';
+  if (key.includes('stormbreaker') || key.includes('风暴战斧')) return 'stormbreaker';
+  if (key.includes('chiron') || key.includes('bugatti') || key.includes('布加迪')) return 'chiron';
+  if (key.includes('baiyuekui') || key.includes('tangdao') || key.includes('alaya') || key.includes('白月魁') || key.includes('唐刀')) return 'tangdao';
   if (key.includes('thor') || key.includes('雷神')) return 'thor';
   if (key.includes('modao') || key.includes('魔刀')) return 'modao';
   if (key.includes('lucia') || key.includes('露西亚')) return 'lucia';
@@ -231,6 +239,8 @@ export class WeaponEnergyFX {
     this._initDragonSystem();
     this._initLuciaSystem();
     this._initOpticSystem();
+    this._initTangdaoSystem();
+    this._initChironSystem();
 
     this.applyPreset('thor');
     this.group.visible = false;
@@ -859,16 +869,100 @@ export class WeaponEnergyFX {
     this.opticGroup.add(this.opticScanFrame);
   }
 
+  // ===== 6. BAI YUEKUI TANGDAO (阿赖耶 · 幽蓝灵能) =====
+  _initTangdaoSystem() {
+    this.tangdaoGroup = new THREE.Group();
+    this.group.add(this.tangdaoGroup);
+
+    this.tangdaoSparkCount = 68;
+    this.tangdaoSparkPos = new Float32Array(this.tangdaoSparkCount * 3);
+    this.tangdaoSparkMeta = Array.from({ length: this.tangdaoSparkCount }, () => ({
+      u: Math.random(),
+      life: Math.random(),
+      speed: 0.35 + Math.random() * 0.55,
+      rad: 0.006 + Math.random() * 0.022,
+      ang: Math.random() * Math.PI * 2,
+      drift: (Math.random() - 0.5) * 2.2
+    }));
+    this.tangdaoSparkGeo = new THREE.BufferGeometry();
+    this.tangdaoSparkGeo.setAttribute('position', new THREE.BufferAttribute(this.tangdaoSparkPos, 3));
+    this.tangdaoSparkMat = new THREE.PointsMaterial({
+      size: 0.011, map: this.sparkTex, color: new THREE.Color(0x4fd1ff).multiplyScalar(1.9),
+      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const sp = new THREE.Points(this.tangdaoSparkGeo, this.tangdaoSparkMat);
+    sp.frustumCulled = false;
+    this.tangdaoGroup.add(sp);
+
+    this.tangdaoMistCount = 34;
+    this.tangdaoMistPos = new Float32Array(this.tangdaoMistCount * 3);
+    this.tangdaoMistMeta = Array.from({ length: this.tangdaoMistCount }, () => ({
+      u: Math.random(),
+      life: Math.random(),
+      speed: 0.24 + Math.random() * 0.22,
+      swirl: Math.random() * Math.PI * 2,
+      yOff: (Math.random() - 0.3) * 0.024
+    }));
+    this.tangdaoMistGeo = new THREE.BufferGeometry();
+    this.tangdaoMistGeo.setAttribute('position', new THREE.BufferAttribute(this.tangdaoMistPos, 3));
+    this.tangdaoMistMat = new THREE.PointsMaterial({
+      size: 0.044, map: this.cryoTex, color: new THREE.Color(0x38bdf8).multiplyScalar(1.45),
+      transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const ms = new THREE.Points(this.tangdaoMistGeo, this.tangdaoMistMat);
+    ms.frustumCulled = false;
+    this.tangdaoGroup.add(ms);
+  }
+
+  // ===== 7. BUGATTI CHIRON (布加迪 · 展厅空气流光) =====
+  _initChironSystem() {
+    this.chironGroup = new THREE.Group();
+    this.group.add(this.chironGroup);
+
+    // Sleek Molsheim wind-tunnel aerodynamic particles gliding over hood, roof & C-Line (-X -> +X)
+    this.chironFlowCount = 72;
+    this.chironFlowPos = new Float32Array(this.chironFlowCount * 3);
+    this.chironFlowMeta = Array.from({ length: this.chironFlowCount }, (_, idx) => ({
+      u: Math.random(),
+      speed: 0.28 + Math.random() * 0.32,
+      lane: (idx % 6) / 5.0 - 0.5, // spread symmetrically across Z width [-0.5, +0.5]
+      layer: idx % 3,              // 0: roof streamline, 1: left/right fender C-line, 2: rear diffuser wake
+      phase: Math.random() * Math.PI * 2
+    }));
+    this.chironFlowGeo = new THREE.BufferGeometry();
+    this.chironFlowGeo.setAttribute('position', new THREE.BufferAttribute(this.chironFlowPos, 3));
+    this.chironFlowMat = new THREE.PointsMaterial({
+      size: 0.055, map: this.cryoTex, color: new THREE.Color(0x60a5fa).multiplyScalar(1.55),
+      transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+    });
+    const pts = new THREE.Points(this.chironFlowGeo, this.chironFlowMat);
+    pts.frustumCulled = false;
+    this.chironGroup.add(pts);
+
+    // Subtle sapphire Molsheim showroom floor halo ellipse around Chiron footprint
+    const ringGeo = new THREE.RingGeometry(1.18, 1.24, 64);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.chironRingMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x38bdf8).multiplyScalar(1.25),
+      transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.chironFloorRing = new THREE.Mesh(ringGeo, this.chironRingMat);
+    this.chironFloorRing.frustumCulled = false;
+    this.chironGroup.add(this.chironFloorRing);
+  }
+
   // ---------------------------------------------------------------------------
   // Controls & Binding
   // ---------------------------------------------------------------------------
   applyPreset(key) {
     this.presetKey = FX_PRESETS[key] ? key : 'thor';
-    this.thorGroup.visible   = (this.presetKey === 'thor');
-    this.modaoGroup.visible  = (this.presetKey === 'modao');
-    this.dragonGroup.visible = (this.presetKey === 'dragon');
-    this.luciaGroup.visible  = (this.presetKey === 'lucia');
-    this.opticGroup.visible  = (this.presetKey === 'optic');
+    this.thorGroup.visible    = (this.presetKey === 'thor' || this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker');
+    this.modaoGroup.visible   = (this.presetKey === 'modao');
+    this.dragonGroup.visible  = (this.presetKey === 'dragon');
+    this.luciaGroup.visible   = (this.presetKey === 'lucia');
+    this.opticGroup.visible   = (this.presetKey === 'optic');
+    this.tangdaoGroup.visible = (this.presetKey === 'tangdao');
+    this.chironGroup.visible  = (this.presetKey === 'chiron');
     this._applyIntensity();
   }
 
@@ -886,6 +980,10 @@ export class WeaponEnergyFX {
     this.luciaSliverMatGold.opacity = THREE.MathUtils.clamp(0.66 * k + 0.22, 0.20, 0.96);
     this.luciaSliverMatAmber.opacity = THREE.MathUtils.clamp(0.60 * k + 0.20, 0.18, 0.92);
     this.opticBeamMat.opacity = THREE.MathUtils.clamp(0.20 * k + 0.08, 0.06, 0.42);
+    this.tangdaoSparkMat.opacity = THREE.MathUtils.clamp(0.58 * k + 0.22, 0.18, 0.95);
+    this.tangdaoMistMat.opacity = THREE.MathUtils.clamp(0.18 * k + 0.08, 0.06, 0.38);
+    this.chironFlowMat.opacity = THREE.MathUtils.clamp(0.36 * k + 0.12, 0.12, 0.72);
+    this.chironRingMat.opacity = THREE.MathUtils.clamp(0.22 * k + 0.06, 0.06, 0.48);
   }
 
   setIntensity(val) {
@@ -903,6 +1001,9 @@ export class WeaponEnergyFX {
 
   setThorState(st) {
     this.thorState = st || null;
+    if (st && (this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker')) {
+      this._accum = 999;
+    }
   }
 
   setLuciaState(st) {
@@ -924,6 +1025,9 @@ export class WeaponEnergyFX {
     this.modaoMistMat.size = Math.max(0.014, this.modelRadius * 0.072);
     this.emberMat.size = Math.max(0.004, this.modelRadius * 0.024);
     this.luciaDustMat.size = Math.max(0.003, this.modelRadius * 0.018);
+    this.tangdaoSparkMat.size = Math.max(0.003, this.modelRadius * 0.020);
+    this.tangdaoMistMat.size = Math.max(0.016, this.modelRadius * 0.068);
+    this.chironFlowMat.size = Math.max(0.018, this.modelRadius * 0.028);
     if (autoPresetKey && FX_PRESETS[autoPresetKey]) {
       this.applyPreset(autoPresetKey);
     }
@@ -956,6 +1060,43 @@ export class WeaponEnergyFX {
     return c;
   }
 
+  _findPart(substrList) {
+    const lowerSubs = substrList.map((s) => s.toLowerCase());
+    for (const part of this.parts) {
+      if (!part.visible) continue;
+      const n = (part.name || '').toLowerCase();
+      if (lowerSubs.some((s) => n.includes(s))) return part;
+    }
+    return null;
+  }
+
+  _findPartLocalPoint(substrList, frac = [0, 0, 0]) {
+    // Evaluates a point in the mesh's LOCAL bounding box and transforms by LIVE matrixWorld!
+    // Guarantees lightning & particles stay 100% locked onto rotating/tilting weapons (zero detachment!).
+    const part = this._findPart(substrList);
+    if (!part || !part.obj.geometry) return null;
+    if (!part.obj.geometry.boundingBox) part.obj.geometry.computeBoundingBox();
+    const lb = part.obj.geometry.boundingBox;
+    if (!lb || lb.isEmpty()) return null;
+    const c = new THREE.Vector3();
+    const sz = new THREE.Vector3();
+    lb.getCenter(c);
+    lb.getSize(sz);
+    c.x += sz.x * frac[0];
+    c.y += sz.y * frac[1];
+    c.z += sz.z * frac[2];
+    part.obj.updateMatrixWorld(true);
+    return c.applyMatrix4(part.obj.matrixWorld);
+  }
+
+  _findPartWorldDir(substrList, localDir) {
+    const part = this._findPart(substrList);
+    if (!part) return localDir.clone().normalize();
+    const q = new THREE.Quaternion();
+    part.obj.getWorldQuaternion(q);
+    return localDir.clone().applyQuaternion(q).normalize();
+  }
+
   // ---------------------------------------------------------------------------
   // Per-Frame Update Dispatch
   // ---------------------------------------------------------------------------
@@ -963,11 +1104,14 @@ export class WeaponEnergyFX {
     if (!this.enabled || !this.parts.length) return;
     this._time += dt;
 
-    if (this.presetKey === 'thor') this._updateThor(dt, camera);
-    else if (this.presetKey === 'modao') this._updateModao(dt);
+    if (this.presetKey === 'thor' || this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker') {
+      this._updateThor(dt, camera);
+    } else if (this.presetKey === 'modao') this._updateModao(dt);
     else if (this.presetKey === 'dragon') this._updateDragon(dt);
     else if (this.presetKey === 'lucia') this._updateLucia(dt);
     else if (this.presetKey === 'optic') this._updateOptic(dt);
+    else if (this.presetKey === 'tangdao') this._updateTangdao(dt);
+    else if (this.presetKey === 'chiron') this._updateChiron(dt);
   }
 
   _updateThor(dt, camera) {
@@ -976,24 +1120,72 @@ export class WeaponEnergyFX {
     if (this._accum >= refresh) {
       this._accum = 0;
       const pairs = [];
-      const reactorL = this._findPartPoint(['reactor_ring', 'reactor_lens'], [0, 0.05, 0.48]);
-      const beastRear = this._findPartPoint(['beast_head_armor'], [0.35, 0.12, 0.42]);
-      const upperStrip = this._findPartPoint(['upper_light_strips', 'carry_handle'], [0, -0.1, 0.35]);
-      const beastFront = this._findPartPoint(['beast_head_armor'], [-0.42, 0.08, 0.36]);
-      const beastRight = this._findPartPoint(['beast_head_armor'], [-0.15, 0.15, -0.45]);
-      const eyes = this._findPartPoint(['dragon_eyes_glow', 'dragon_eye'], [0, 0.12, 0.38]);
-      const snout = this._findPartPoint(['snout_blade', 'front_sight'], [0, 0.15, 0.1]);
-      const supp = this._findPartPoint(['suppressor'], [0.3, 0.15, 0.15]);
-      const stock = this._findPartPoint(['buttstock'], [-0.32, 0.22, 0.32]);
-      const stockTail = this._findPartPoint(['buttstock'], [0.32, 0.15, -0.25]);
-      const recRight = this._findPartPoint(['receiver_right'], [0.05, 0.15, -0.46]);
 
-      if (reactorL && beastRear) pairs.push([reactorL, beastRear, new THREE.Vector3(0, 0.3, 1)]);
-      if (beastRear && (eyes || beastFront)) pairs.push([beastRear, eyes || beastFront, new THREE.Vector3(0, 0.6, 0.8)]);
-      if ((eyes || beastFront) && (snout || supp)) pairs.push([eyes || beastFront, snout || supp, new THREE.Vector3(0, 0.8, 0.5)]);
-      if (reactorL && stock) pairs.push([reactorL, stock, new THREE.Vector3(0, 0.4, 0.9)]);
-      if (upperStrip && beastRight) pairs.push([upperStrip, beastRight, new THREE.Vector3(0, 0.7, -0.7)]);
-      if (recRight && stockTail) pairs.push([recRight, stockTail, new THREE.Vector3(0, 0.5, -0.9)]);
+      if (this.presetKey === 'mjolnir') {
+        // LIVE matrixWorld-tracked anchors welded directly to Mjolnir's rotating hammer head, crown, rings & pommel!
+        const crown = this._findPartLocalPoint(['top_crown', 'head_body'], [-0.52, 0.0, 0.0]);
+        const headUpF = this._findPartLocalPoint(['head_body'], [0.0, 0.48, 0.48]);
+        const headDnF = this._findPartLocalPoint(['head_body'], [0.0, -0.48, 0.48]);
+        const headUpB = this._findPartLocalPoint(['head_body'], [0.0, 0.48, -0.48]);
+        const headDnB = this._findPartLocalPoint(['head_body'], [0.0, -0.48, -0.48]);
+        const neck = this._findPartLocalPoint(['neck_collar', 'head_body'], [0.46, 0.0, 0.35]);
+        const rings = this._findPartLocalPoint(['handle_rings', 'leather_grip'], [0.0, 0.0, 0.52]);
+        const pommel = this._findPartLocalPoint(['pommel_cap'], [0.15, 0.0, 0.42]);
+
+        const dF = this._findPartWorldDir(['head_body'], new THREE.Vector3(0, 0.3, 1));
+        const dB = this._findPartWorldDir(['head_body'], new THREE.Vector3(0, 0.3, -1));
+        const dU = this._findPartWorldDir(['head_body'], new THREE.Vector3(-0.3, 1, 0.3));
+        const dD = this._findPartWorldDir(['head_body'], new THREE.Vector3(0.2, -1, 0.4));
+
+        if (crown && headUpF) pairs.push([crown, headUpF, dU]);
+        if (headUpF && headDnF) pairs.push([headUpF, headDnF, dF]);
+        if (crown && headDnB) pairs.push([crown, headDnB, dB]);
+        if (headUpB && neck) pairs.push([headUpB, neck, dB]);
+        if (headUpF && rings) pairs.push([headUpF, rings, dF]);
+        if (neck && pommel) pairs.push([neck, pommel, dD]);
+      } else if (this.presetKey === 'stormbreaker') {
+        // LIVE matrixWorld-tracked anchors welded to Stormbreaker's Uru axe blade, hammer poll, bridge & Groot shaft!
+        const bladeFront = this._findPartLocalPoint(['axe_blade'], [-0.46, -0.10, 0.15]);
+        const bladeBelly = this._findPartLocalPoint(['axe_blade'], [0.0, -0.48, 0.25]);
+        const bladeRear  = this._findPartLocalPoint(['axe_blade'], [0.46, -0.08, -0.15]);
+        const pollTopF   = this._findPartLocalPoint(['hammer_poll'], [-0.32, 0.46, 0.36]);
+        const pollTopB   = this._findPartLocalPoint(['hammer_poll'], [0.32, 0.46, -0.36]);
+        const bridge     = this._findPartLocalPoint(['center_bridge'], [0.0, 0.0, 0.55]);
+        const grootMid   = this._findPartLocalPoint(['groot_handle', 'groot_shaft'], [0.05, 0.18, 0.45]);
+        const grootTail  = this._findPartLocalPoint(['groot_handle', 'groot_roottail'], [0.42, 0.0, -0.35]);
+
+        const dF = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(0, 0.2, 1));
+        const dB = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(0, 0.2, -1));
+        const dU = this._findPartWorldDir(['hammer_poll'], new THREE.Vector3(-0.4, 1, 0.3));
+        const dD = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(-0.3, -1, 0.4));
+
+        if (pollTopF && bladeFront) pairs.push([pollTopF, bladeFront, dU]);
+        if (bladeFront && bladeBelly) pairs.push([bladeFront, bladeBelly, dD]);
+        if (bladeBelly && bladeRear) pairs.push([bladeBelly, bladeRear, dF]);
+        if (pollTopB && bridge) pairs.push([pollTopB, bridge, dB]);
+        if (bladeRear && grootMid) pairs.push([bladeRear, grootMid, dF]);
+        if (grootMid && grootTail) pairs.push([grootMid, grootTail, dB]);
+      } else {
+        // M4A1-Thor Rifle anchors
+        const reactorL = this._findPartPoint(['reactor_ring', 'reactor_lens'], [0, 0.05, 0.48]);
+        const beastRear = this._findPartPoint(['beast_head_armor'], [0.35, 0.12, 0.42]);
+        const upperStrip = this._findPartPoint(['upper_light_strips', 'carry_handle'], [0, -0.1, 0.35]);
+        const beastFront = this._findPartPoint(['beast_head_armor'], [-0.42, 0.08, 0.36]);
+        const beastRight = this._findPartPoint(['beast_head_armor'], [-0.15, 0.15, -0.45]);
+        const eyes = this._findPartPoint(['dragon_eyes_glow', 'dragon_eye'], [0, 0.12, 0.38]);
+        const snout = this._findPartPoint(['snout_blade', 'front_sight'], [0, 0.15, 0.1]);
+        const supp = this._findPartPoint(['suppressor'], [0.3, 0.15, 0.15]);
+        const stock = this._findPartPoint(['buttstock'], [-0.32, 0.22, 0.32]);
+        const stockTail = this._findPartPoint(['buttstock'], [0.32, 0.15, -0.25]);
+        const recRight = this._findPartPoint(['receiver_right'], [0.05, 0.15, -0.46]);
+
+        if (reactorL && beastRear) pairs.push([reactorL, beastRear, new THREE.Vector3(0, 0.3, 1)]);
+        if (beastRear && (eyes || beastFront)) pairs.push([beastRear, eyes || beastFront, new THREE.Vector3(0, 0.6, 0.8)]);
+        if ((eyes || beastFront) && (snout || supp)) pairs.push([eyes || beastFront, snout || supp, new THREE.Vector3(0, 0.8, 0.5)]);
+        if (reactorL && stock) pairs.push([reactorL, stock, new THREE.Vector3(0, 0.4, 0.9)]);
+        if (upperStrip && beastRight) pairs.push([upperStrip, beastRight, new THREE.Vector3(0, 0.7, -0.7)]);
+        if (recRight && stockTail) pairs.push([recRight, stockTail, new THREE.Vector3(0, 0.5, -0.9)]);
+      }
 
       if (pairs.length < 2) {
         const c = this.modelCenter, r = this.modelRadius;
@@ -1358,5 +1550,94 @@ export class WeaponEnergyFX {
     this.opticScanMat.opacity = (1.0 - t) * 0.78 * this.intensity;
     this.opticTargetDot.position.copy(lensPos).add(new THREE.Vector3(scanDist, 0, 0));
     this.opticTargetDot.scale.setScalar(s * (0.9 + 0.25 * Math.sin(this._time * 12)));
+  }
+
+  _updateTangdao(dt) {
+    // Live-tracked azure/ice-cyan psionic motes & soft mist flowing along Blade_Main!
+    const rootPt = this._findPartLocalPoint(['blade_main'], [0.46, 0.0, 0.0]) || this.modelCenter.clone().add(new THREE.Vector3(0.25, 0, 0));
+    const tipPt  = this._findPartLocalPoint(['blade_main'], [-0.48, 0.0, 0.0]) || this.modelCenter.clone().add(new THREE.Vector3(-0.35, 0, 0));
+    const upDir  = this._findPartWorldDir(['blade_main'], new THREE.Vector3(0, 1, 0));
+    const sideDir = this._findPartWorldDir(['blade_main'], new THREE.Vector3(0, 0, 1));
+    const t = this._reducedMotion ? 0 : this._time;
+    const boost = 1.0 + this.animBoost * 0.85;
+
+    const pt = new THREE.Vector3();
+    const spArr = this.tangdaoSparkGeo.attributes.position.array;
+    for (let i = 0; i < this.tangdaoSparkCount; i++) {
+      const m = this.tangdaoSparkMeta[i];
+      if (!this._reducedMotion) m.life = (m.life + dt * m.speed * boost) % 1.0;
+      const u = (m.u + m.life * 0.55) % 1.0;
+      pt.lerpVectors(rootPt, tipPt, u);
+      const ang = m.ang + t * m.drift;
+      const rad = m.rad * (0.65 + 0.75 * this.animBoost) * Math.sin(m.life * Math.PI);
+      pt.addScaledVector(upDir, Math.sin(ang) * rad + m.life * 0.022 * boost);
+      pt.addScaledVector(sideDir, Math.cos(ang) * rad);
+      spArr[i * 3 + 0] = pt.x;
+      spArr[i * 3 + 1] = pt.y;
+      spArr[i * 3 + 2] = pt.z;
+    }
+    this.tangdaoSparkGeo.attributes.position.needsUpdate = true;
+
+    const mArr = this.tangdaoMistGeo.attributes.position.array;
+    for (let i = 0; i < this.tangdaoMistCount; i++) {
+      const m = this.tangdaoMistMeta[i];
+      if (!this._reducedMotion) m.life = (m.life + dt * m.speed) % 1.0;
+      const u = (m.u + m.life * 0.42) % 1.0;
+      pt.lerpVectors(rootPt, tipPt, u);
+      pt.addScaledVector(upDir, m.yOff + m.life * 0.028 * boost);
+      pt.addScaledVector(sideDir, Math.cos(t * 1.4 + m.swirl) * 0.014);
+      mArr[i * 3 + 0] = pt.x;
+      mArr[i * 3 + 1] = pt.y;
+      mArr[i * 3 + 2] = pt.z;
+    }
+    this.tangdaoMistGeo.attributes.position.needsUpdate = true;
+  }
+
+  _updateChiron(dt) {
+    // Sleek Molsheim wind-tunnel airflow streamlines hugging Chiron's hood, roof & C-Line (-X -> +X)
+    const bodyBox = this._findPartBox(['body_paint', 'carbon_upper']);
+    const c = new THREE.Vector3();
+    const sz = new THREE.Vector3(4.4, 1.0, 2.1);
+    if (bodyBox) {
+      bodyBox.getCenter(c);
+      bodyBox.getSize(sz);
+    } else {
+      c.copy(this.modelCenter);
+    }
+
+    const t = this._reducedMotion ? 0 : this._time;
+    const speedBoost = 0.75 + this.animBoost * 2.15;
+    const xMin = c.x - sz.x * 0.56;
+    const xSpan = sz.x * 1.18;
+
+    const arr = this.chironFlowGeo.attributes.position.array;
+    for (let i = 0; i < this.chironFlowCount; i++) {
+      const m = this.chironFlowMeta[i];
+      if (!this._reducedMotion) m.u = (m.u + dt * m.speed * speedBoost) % 1.0;
+      const u = m.u; // 0 = front horseshoe nose (-X) -> 1 = rear diffuser (+X)
+      const px = xMin + u * xSpan;
+      // Authentic Chiron aerodynamic roof silhouette curve (low nose -> windshield -> cabin crown -> rear deck)
+      const roofProfile = Math.sin(Math.pow(u, 0.85) * Math.PI);
+      let py, pz;
+      if (m.layer === 0) {
+        py = 0.34 + roofProfile * (sz.y * 0.94) + 0.08 * Math.sin(t * 2.0 + m.phase);
+        pz = c.z + m.lane * sz.z * 0.68;
+      } else if (m.layer === 1) {
+        const sideSign = m.lane >= 0 ? 1 : -1;
+        py = 0.44 + Math.sin(u * Math.PI) * 0.32;
+        pz = c.z + sideSign * (sz.z * 0.52 + 0.07 * Math.sin(u * Math.PI));
+      } else {
+        py = 0.16 + u * 0.24 + 0.04 * Math.cos(t * 3.0 + m.phase);
+        pz = c.z + m.lane * sz.z * 0.88;
+      }
+      arr[i * 3 + 0] = px;
+      arr[i * 3 + 1] = py;
+      arr[i * 3 + 2] = pz;
+    }
+    this.chironFlowGeo.attributes.position.needsUpdate = true;
+
+    this.chironFloorRing.position.set(c.x, 0.008, c.z);
+    this.chironFloorRing.scale.set(sz.x * 0.50, 1.0, sz.z * 0.58);
+    this.chironRingMat.opacity = THREE.MathUtils.clamp((0.20 + 0.18 * this.animBoost) * this.intensity, 0.06, 0.52);
   }
 }

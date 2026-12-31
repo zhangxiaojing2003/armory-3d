@@ -40,25 +40,29 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   let stageLabel = '待机展示';
   let fxBoost = 0;
 
-  // Detect Marvel Asgardian melee relics (Stormbreaker / Mjolnir) vs CF M4A1-Thor rifle
-  const isAsgardianMelee = parts.some((p) => /stormbreaker|mjolnir|groot|axe_blade|hammer_poll/i.test(p.name || ''));
+  if (presetKey === 'mjolnir') {
+    // MCU Thor's Mjolnir Heroic Worthiness Summon & Thunder Overcharge Choreography
+    // Keeps front etched Triquetra, 3D Odin Crown Runes & bevel knotwork proudly facing viewer (NEVER spinning backside!)
+    const wakeEnv = pulse(t, 0.02, 0.18, 0.84, 0.98);
+    const raiseEnv = pulse(t, 0.14, 0.36, 0.74, 0.94);
+    const stormSurge = Math.max(pulse(t, 0.36, 0.52, 0.72, 0.86), pulse(t, 0.08, 0.18, 0.24, 0.34) * 0.45);
+    const tremor = Math.sin(t * Math.PI * 16.0) * 0.0022 * pulse(t, 0.04, 0.14, 0.22, 0.32);
+    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.008 * raiseEnv;
 
-  if (presetKey === 'thor' && isAsgardianMelee) {
-    // MCU Infinity War / Endgame Stormbreaker & Mjolnir Summon + Thunder Overcharge Choreography
-    const liftEnv = pulse(t, 0.04, 0.22, 0.78, 0.96);
-    const stormSurge = Math.max(pulse(t, 0.24, 0.42, 0.62, 0.80), pulse(t, 0.76, 0.84, 0.88, 0.95) * 0.65);
-    const spinYaw = smoothstep(0.16, 0.84, t) * Math.PI * 2.0;
-    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.014 * liftEnv;
-    const pitchTilt = -0.18 * liftEnv + Math.sin(t * Math.PI * 2.0) * 0.06 * liftEnv;
+    // -Z tilt pitches hammer head (-X) proudly UPWARD (+34°) while leather strap drapes naturally downward!
+    const pitchUpZ = -0.60 * raiseEnv + Math.sin(t * Math.PI * 2.0) * 0.04 * raiseEnv;
+    // Gentle heroic presentation yaw & roll so top Odin crown & bevel knotwork glint directly at camera
+    const yawY = -0.26 * raiseEnv + Math.sin(smoothstep(0.32, 0.78, t) * Math.PI * 2.0) * 0.22 * raiseEnv;
+    const rollX = 0.22 * raiseEnv;
 
-    if (t < 0.24) stageLabel = '雷神唤斧 · 磁浮升空';
-    else if (t < 0.66) stageLabel = '阿斯加德雷暴 · 高压聚能';
-    else if (t < 0.86) stageLabel = '彩虹桥降临 · 环周巡检';
-    else stageLabel = '神兵归位 · 雷霆余韵';
+    if (t < 0.22) stageLabel = '妙尔尼尔苏醒 · 雷霆共鸣';
+    else if (t < 0.50) stageLabel = '神锤凌空 · 奥丁咒文觉醒';
+    else if (t < 0.80) stageLabel = '阿斯加德雷暴 · 高压聚能';
+    else stageLabel = '神锤落定 · 雷霆余韵';
 
     fxBoost = stormSurge;
-    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.10 * liftEnv, spinYaw, pitchTilt, 'YXZ'));
-    const weaponOffset = new THREE.Vector3(0, 0.045 * liftEnv + hoverBob, 0);
+    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawY, pitchUpZ, 'YXZ'));
+    const weaponOffset = new THREE.Vector3(tremor, 0.052 * raiseEnv + 0.014 * wakeEnv + hoverBob, 0);
     return {
       stageLabel,
       fxBoost,
@@ -66,6 +70,110 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
       weaponOffset,
       thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge }
     };
+  }
+
+  if (presetKey === 'stormbreaker') {
+    // MCU Infinity War / Endgame Stormbreaker Bifrost Summon & Uru Blade Thunder Surge
+    // Heroic angled display keeping the full crescent Uru axe blade, hammer poll & Groot handle facing viewer!
+    const liftEnv = pulse(t, 0.04, 0.24, 0.78, 0.96);
+    const stormSurge = Math.max(pulse(t, 0.30, 0.48, 0.70, 0.86), pulse(t, 0.10, 0.20, 0.26, 0.34) * 0.40);
+    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.012 * liftEnv;
+
+    // Gentle heroic -18° upward head poise + graceful ±22° front-facing showcase sweep (never turns edge-on!)
+    const pitchUpZ = -0.32 * liftEnv - 0.06 * stormSurge;
+    const yawSweep = Math.sin(smoothstep(0.20, 0.82, t) * Math.PI * 2.0) * 0.36 * liftEnv;
+    const rollX = 0.12 * liftEnv;
+
+    if (t < 0.24) stageLabel = '暴风战斧苏醒 · 虹桥感召';
+    else if (t < 0.56) stageLabel = '战斧凌空 · 乌鲁双刃展势';
+    else if (t < 0.82) stageLabel = '阿斯加德雷暴 · 高压聚能';
+    else stageLabel = '虹桥落定 · 战斧归位';
+
+    fxBoost = stormSurge;
+    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawSweep, pitchUpZ, 'YXZ'));
+    const weaponOffset = new THREE.Vector3(0, 0.068 * liftEnv + hoverBob, 0);
+    return {
+      stageLabel,
+      fxBoost,
+      weaponQuat,
+      weaponOffset,
+      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge }
+    };
+  }
+
+  if (presetKey === 'chiron') {
+    // Molsheim Bugatti Chiron V3 Dynamic Showroom Showcase:
+    //  0%–26%: Top-Speed Track Mode active hydraulic suspension drop (-28 mm sprung chassis, tires stay planted!)
+    // 26%–76%: W16 1500hp Rolling Dyno Acceleration — all 4 wheels spin smoothly forward around +Z axles while calipers stay fixed
+    // 76%–100%: Smooth deceleration & air-suspension return to showroom ride height
+    const dropEnv = pulse(t, 0.03, 0.22, 0.78, 0.96);
+    const rollProgress = smoothstep(0.18, 0.84, t);
+    const wheelAngle = rollProgress * Math.PI * 6.0; // 3 full silky forward revolutions around +Z!
+    const aeroBoost = pulse(t, 0.22, 0.42, 0.68, 0.84);
+    // Subtle high-speed nose-down aero downforce rake during peak speed
+    const bodyDropY = -0.028 * dropEnv - 0.006 * aeroBoost;
+
+    if (t < 0.24) stageLabel = '赛道模式 · 空气悬架低趴';
+    else if (t < 0.76) stageLabel = 'W16 极速巡航 · 四轮动态滚转';
+    else stageLabel = '莫尔塞姆展厅 · 悬架回弹归位';
+
+    fxBoost = aeroBoost;
+
+    for (const p of parts) {
+      if (matchName(p, ['wheel'])) {
+        // Pure forward rolling rotation around each wheel's exact +Z hub centroid!
+        p.animQuat.setFromAxisAngle(new THREE.Vector3(0, 0, 1), wheelAngle);
+      } else if (matchName(p, ['caliper'])) {
+        // Unsprung brake calipers & badges stay strictly stationary inside spinning rims!
+      } else {
+        // Sprung carbon/blue bodywork, glass, interior & engine drop cleanly into Track Mode
+        p.animOffset.set(0, bodyDropY, 0);
+      }
+    }
+    return { stageLabel, fxBoost };
+  }
+
+  if (presetKey === 'tangdao') {
+    // Linglong Bai Yuekui Tangdao "Alaya" (白月魁唐刀 · 阿赖耶) Psionic Blade Showcase:
+    // Rotates & elevates all sword + aura parts as ONE welded rigid body around the Tsuba guard pivot,
+    // while the parked scabbard lowers gracefully underneath (zero clipping, full Damascus blade readability!).
+    const liftEnv = pulse(t, 0.04, 0.24, 0.76, 0.96);
+    const psionicSurge = pulse(t, 0.24, 0.44, 0.68, 0.84);
+    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.007 * liftEnv;
+
+    // Locate Tsuba guard center as the exact welded pivot for the sword assembly
+    const guardPart = parts.find((p) => matchName(p, ['guard_tsuba', 'habaki', 'blade_main']));
+    const pivot = guardPart ? guardPart.restCenterWorld.clone() : new THREE.Vector3(0, 0, 0);
+
+    // Heroic blade poise: gentle upward +11° sweep & subtle rolling glint across Damascus steel
+    const bladePitchZ = -0.19 * liftEnv + Math.sin(smoothstep(0.22, 0.78, t) * Math.PI * 2.0) * 0.05 * liftEnv;
+    const bladeYawY = Math.sin(smoothstep(0.20, 0.80, t) * Math.PI * 2.0) * 0.26 * liftEnv;
+    const bladeRollX = 0.20 * psionicSurge;
+    const swordQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(bladeRollX, bladeYawY, bladePitchZ, 'YXZ'));
+    const swordLift = new THREE.Vector3(0, 0.036 * liftEnv + hoverBob, 0);
+    const scabbardDrop = -0.018 * liftEnv;
+
+    if (t < 0.26) stageLabel = '阿赖耶启刃 · 源质共鸣';
+    else if (t < 0.72) stageLabel = '幽蓝灵能 · 大马士革刃展势';
+    else stageLabel = '归元收势 · 静谧陈列';
+
+    fxBoost = psionicSurge;
+
+    const rel = new THREE.Vector3();
+    const rotRel = new THREE.Vector3();
+    for (const p of parts) {
+      if (matchName(p, ['scabbard'])) {
+        // Scabbard assembly lowers subtly & stays cleanly parked below
+        p.animOffset.set(0, scabbardDrop, 0);
+      } else {
+        // Rigidly transform Blade, Guard, Hilt, Pommel & Aura_V7_* together around guard pivot!
+        rel.subVectors(p.restCenterWorld, pivot);
+        rotRel.copy(rel).applyQuaternion(swordQuat);
+        p.animOffset.copy(rotRel).sub(rel).add(swordLift);
+        p.animQuat.copy(swordQuat);
+      }
+    }
+    return { stageLabel, fxBoost };
   }
 
   if (presetKey === 'thor') {

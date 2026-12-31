@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Armory 3D · 本地资产检视与 Sculta 热重载</title>
-  <link rel="stylesheet" href="./styles.css" />
-  <link rel="modulepreload" href="./three/build/three.module.js" />
-  <link rel="modulepreload" href="./app.js" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="modulepreload" href="/three/build/three.module.js" />
+  <link rel="modulepreload" href="/app.js" />
   <script type="importmap">
     {
       "imports": {
-        "three": "./three/build/three.module.js",
-        "three/addons/": "./three/examples/jsm/"
+        "three": "/three/build/three.module.js",
+        "three/addons/": "/three/examples/jsm/"
       }
     }
   </script>
@@ -105,7 +105,11 @@
         <div class="select-group">
           <select id="select-fx" class="native-select" aria-label="能量特效风格">
             <option value="auto">自动匹配当前装备</option>
-            <option value="thor">雷神 · 高压电弧</option>
+            <option value="mjolnir">雷神之锤 · 阿斯加德雷暴</option>
+            <option value="stormbreaker">风暴战斧 · 虹桥雷霆</option>
+            <option value="thor">M4A1-雷神 · 高压电弧</option>
+            <option value="chiron">布加迪 · 展厅流光</option>
+            <option value="tangdao">阿赖耶 · 幽蓝灵能</option>
             <option value="modao">魔刀 · 千刃紫芒</option>
             <option value="dragon">飓风之龙 · 龙炎喷射</option>
             <option value="lucia">露西亚 · 明煌耀日</option>
@@ -202,6 +206,6 @@
   <div id="loading-scrim" class="loading-scrim">正在加载模型...</div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

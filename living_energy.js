@@ -22,7 +22,11 @@ export const KIND_MAP = {
   modao: 2,
   dragon: 3,
   lucia: 4,
-  optic: 5
+  optic: 5,
+  tangdao: 6,
+  mjolnir: 0,
+  stormbreaker: 0,
+  chiron: 0
 };
 
 // Shared GLSL snippet that computes living flowing energy modulation for surface emissive pixels.
@@ -88,6 +92,13 @@ vec3 computeLivingSurfaceFlow(vec3 baseEm, vec3 lp, float t, float boost, int ki
     float scan = 0.88 + 0.20 * sin(lp.y * 650.0 - t * 14.0);
     float pulse = 0.92 + 0.14 * sin(t * 4.5);
     return baseEm * scan * pulse * (1.0 + boost * 0.25);
+  }
+
+  if (kind == 6) {
+    // Bai Yuekui Tangdao Alaya: graceful flowing azure-cyan psionic energy along blade veil & flame plumes
+    float flow = 0.72 + 0.36 * sin(lp.x * 22.0 + t * 5.2 + lp.y * 14.0);
+    float breath = 0.84 + 0.24 * sin(t * 3.0);
+    return baseEm * flow * breath * (1.0 + boost * 0.55);
   }
 
   return baseEm;
