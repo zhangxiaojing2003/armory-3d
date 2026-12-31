@@ -749,6 +749,7 @@ function setAnimProgress(t) {
   if (elAnimStage) {
     elAnimStage.textContent = `${pct}% · ${state.animStageText}`;
   }
+  wakeRender();
 }
 
 function setAnimPlaying(flag) {
@@ -760,6 +761,7 @@ function setAnimPlaying(flag) {
     elAnimToggle.textContent = state.animPlaying ? '暂停' : '播放';
     elAnimToggle.classList.toggle('playing', state.animPlaying);
   }
+  wakeRender();
 }
 
 function rebuildGrid(radius, colA, colB) {
@@ -1316,6 +1318,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   applyMode(state.mode);
   applyExplode(state.explode);
   renderPartsList();
+  wakeRender();
 
   const mmX = (rawSize.x * 1000).toFixed(1);
   const mmY = (rawSize.y * 1000).toFixed(1);
@@ -2055,6 +2058,50 @@ elBtnRebuild.onclick = async () => {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Adaptive Power & Frame-Rate Scheduler (MacBook Air / Multi-Tab Friendly)
+//   - Tab hidden (document.hidden): 0 fps (stops rAF completely -> 0% GPU!)
+//   - Window unfocused: 12 fps with VFX/anim, or 0 fps when static & idle
+//   - Focused & interacting / playing animation: full 60 fps
+//   - Focused & idle > 2.5s: 30 fps with live VFX, or 0 fps when static
+// ---------------------------------------------------------------------------
+let _rafId = 0;
+let _lastRenderMs = 0;
+let _lastInteractionMs = performance.now();
+let _windowFocused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+let _justResumedFromHidden = false;
+
+function wakeRender() {
+  _lastInteractionMs = performance.now();
+  if (!document.hidden && !_rafId) {
+    _justResumedFromHidden = true;
+    _rafId = requestAnimationFrame(animate);
+  }
+}
+
+controls.addEventListener('change', wakeRender);
+['pointerdown', 'wheel', 'keydown', 'input', 'click', 'touchstart'].forEach((evt) => {
+  window.addEventListener(evt, wakeRender, { passive: true });
+});
+window.addEventListener('focus', () => {
+  _windowFocused = true;
+  wakeRender();
+});
+window.addEventListener('blur', () => {
+  _windowFocused = false;
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (_rafId) {
+      cancelAnimationFrame(_rafId);
+      _rafId = 0;
+    }
+  } else {
+    _justResumedFromHidden = true;
+    wakeRender();
+  }
+});
+
 window.addEventListener('resize', () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -2066,11 +2113,47 @@ window.addEventListener('resize', () => {
   bloomComposer.setSize(bw, bh);
   finalComposer.setSize(w, h);
   bloomPass.setSize(bw, bh);
+  wakeRender();
 });
 
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
+function animate(nowMs = performance.now()) {
+  if (document.hidden) {
+    _rafId = 0;
+    return;
+  }
+
+  const idleSec = (nowMs - _lastInteractionMs) * 0.001;
+  const hasLiveMotion = Boolean(
+    state.animPlaying ||
+    (state.mode === 'pbr' && (state.fxEnabled || state.hasEmissiveMaterials))
+  );
+
+  // Stop rendering completely when static & idle > 1.5s (wakes instantly on any pointer/UI/control event)
+  if (!hasLiveMotion && idleSec > 1.5) {
+    _rafId = 0;
+    return;
+  }
+
+  _rafId = requestAnimationFrame(animate);
+
+  // Adaptive frame pacing: 60fps active -> 30fps focused idle -> 12fps unfocused background window
+  let minFrameMs = 0;
+  if (!_windowFocused) {
+    minFrameMs = 83; // ~12 fps when window is unfocused
+  } else if (!state.animPlaying && idleSec > 2.5) {
+    minFrameMs = 33; // ~30 fps when focused & resting with ambient VFX (cuts GPU heat ~50%)
+  }
+  if (minFrameMs > 0 && (nowMs - _lastRenderMs) < minFrameMs) {
+    return;
+  }
+  _lastRenderMs = nowMs;
+
+  let dt = clock.getDelta();
+  if (_justResumedFromHidden) {
+    dt = 0.016;
+    _justResumedFromHidden = false;
+  }
+  dt = Math.min(0.10, dt);
   if (state.animPlaying) {
     if (state.mixer && state.animAction && state.animDuration > 0) {
       state.mixer.update(dt);
@@ -2194,5 +2277,5 @@ window.addEventListener('resize', () => {
 
 applyBloom();
 syncAllSliders();
-animate();
+wakeRender();
 initApp();
