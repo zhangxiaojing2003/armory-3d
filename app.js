@@ -20,9 +20,13 @@ import { ModaoShatterEngine } from './modao_shatter.js';
 const elCanvas = document.getElementById('stage-canvas');
 const elStageWrap = document.getElementById('stage-wrap');
 const elAssetDir = document.getElementById('asset-directory');
+const elActiveTitle = document.getElementById('active-title');
 const elActiveMeta = document.getElementById('active-meta');
+const elAssetCount = document.getElementById('asset-count');
+const elAssetSearch = document.getElementById('asset-search');
 const elPartsList = document.getElementById('parts-list');
 const elPartsTitle = document.getElementById('parts-title');
+const elPartsBadge = document.getElementById('parts-badge');
 const elLoading = document.getElementById('loading-scrim');
 const elToast = document.getElementById('toast');
 
@@ -37,6 +41,7 @@ const elBtnShare = document.getElementById('btn-share-link');
 const elBtnMobileModels = document.getElementById('btn-mobile-models');
 const elBtnMobileControls = document.getElementById('btn-mobile-controls');
 const elBtnTogglePanels = document.getElementById('btn-toggle-panels');
+const elTogglePanelsLabel = document.getElementById('toggle-panels-label');
 const elLibraryTitle = document.getElementById('library-title');
 const elBtnZoomOut = document.getElementById('btn-zoom-out');
 const elBtnZoomReset = document.getElementById('btn-zoom-reset');
@@ -304,6 +309,7 @@ const state = {
   publicStatic: false,
   assets: [],
   formatFilter: 'all',  // all | glb | fbx
+  searchQuery: '',
   activeAsset: null,
   f3dAvailable: false,
   mode: 'pbr',          // pbr | wire | clay
@@ -646,9 +652,23 @@ function syncDragProxyToSelectedPart() {
   gizmoHelper.visible = true;
 }
 
+function syncSliderProgress(sliderEl) {
+  if (!sliderEl) return;
+  const min = parseFloat(sliderEl.min || '0');
+  const max = parseFloat(sliderEl.max || '100');
+  const val = parseFloat(sliderEl.value || '0');
+  const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+  sliderEl.style.setProperty('--slider-progress', `${pct.toFixed(2)}%`);
+}
+
+function syncAllSliders() {
+  document.querySelectorAll('input[type="range"]').forEach(syncSliderProgress);
+}
+
 function applyExplode(amount) {
   state.explode = amount;
   elExplodeVal.textContent = Math.round(amount * 100) + '%';
+  syncSliderProgress(elExplode);
   // Hide thin transparent decal overlay cards while exploded so disembodied stickers don't float in midair
   if (state.mode === 'pbr') {
     for (const part of state.parts) {
@@ -664,7 +684,10 @@ function applyExplode(amount) {
 
 function setAnimProgress(t) {
   state.animProgress = THREE.MathUtils.clamp(t, 0, 1);
-  if (elAnimScrub) elAnimScrub.value = String(state.animProgress);
+  if (elAnimScrub) {
+    elAnimScrub.value = String(state.animProgress);
+    syncSliderProgress(elAnimScrub);
+  }
 
   if (state.mixer && state.animAction && state.animDuration > 0) {
     state.animAction.time = state.animProgress * state.animDuration;
@@ -892,6 +915,7 @@ function selectPart(part) {
 
 function renderPartsList() {
   elPartsTitle.textContent = `独立分件 (${state.parts.length})`;
+  if (elPartsBadge) elPartsBadge.textContent = String(state.parts.length);
   elPartsList.innerHTML = '';
   for (const part of state.parts) {
     const li = document.createElement('li');
@@ -1269,7 +1293,9 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   const mmY = (rawSize.y * 1000).toFixed(1);
   const mmZ = (rawSize.z * 1000).toFixed(1);
   const fmtLabel = (asset.format || 'glb').toUpperCase();
-  elActiveMeta.textContent = `${asset.name}  ·  ${fmtLabel}  ·  ${mmX} × ${mmZ} × ${mmY} mm  ·  ${Math.round(totalTris).toLocaleString()} 三角面  ·  ${state.parts.length} 分件`;
+  if (elActiveTitle) elActiveTitle.textContent = asset.name;
+  elActiveMeta.textContent = `${fmtLabel} · ${Math.round(rawSize.x * 1000)}×${Math.round(rawSize.z * 1000)}×${Math.round(rawSize.y * 1000)} mm · ${Math.round(totalTris).toLocaleString()} 面 · ${state.parts.length} 件`;
+  elActiveMeta.title = `${asset.name} · ${fmtLabel} · ${mmX} × ${mmZ} × ${mmY} mm · ${Math.round(totalTris).toLocaleString()} 三角面 · ${state.parts.length} 分件`;
 
   elLoading.classList.remove('visible');
   document.body.dataset.ready = 'true';
@@ -1372,11 +1398,44 @@ function loadAsset(asset, opts = {}) {
 // ---------------------------------------------------------------------------
 // Populate Directory & Wire SSE Hot-Reload
 // ---------------------------------------------------------------------------
+function getAssetIconSvg(item) {
+  const key = `${item.id || ''} ${item.name || ''} ${item.group || ''}`.toLowerCase();
+  if (key.includes('chiron') || key.includes('bugatti') || key.includes('超跑')) {
+    return '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 12.5L5.2 7.8C5.6 7 6.4 6.5 7.3 6.5H12.7C13.6 6.5 14.4 7 14.8 7.8L17 12.5M2.5 12.5H17.5V15H2.5V12.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="5.8" cy="15" r="1.4" fill="currentColor"/><circle cx="14.2" cy="15" r="1.4" fill="currentColor"/></svg>';
+  }
+  if (key.includes('stormbreaker') || key.includes('战斧') || key.includes('mjolnir') || key.includes('锤')) {
+    return '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M11 3L16 6.5L12.5 11.5L7.5 8L11 3Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.8 9.8L4 16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  }
+  if (key.includes('tangdao') || key.includes('modao') || key.includes('刀') || key.includes('剑')) {
+    return '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 3.5L6.5 13.5M16.5 3.5L14 9L8.5 14.5M5.5 11.5L8.5 14.5M6.5 13.5L3.5 16.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  if (key.includes('m4a1') || key.includes('dragon') || key.includes('thor') || key.includes('龙') || key.includes('枪')) {
+    return '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2.5 9.5H17.5M6 9.5L4.5 14.5M10.5 9.5L11.5 13.5M5.5 7.2H13.5V9.5H5.5V7.2Z" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+  return '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5L16.5 6.2V13.8L10 17.5L3.5 13.8V6.2L10 2.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 10L16.5 6.2M10 10L3.5 6.2M10 10V17.5" stroke="currentColor" stroke-width="1.2" opacity="0.6"/></svg>';
+}
+
 function buildDirectory(assets) {
   elAssetDir.innerHTML = '';
-  const filtered = state.formatFilter === 'all'
-    ? assets
-    : assets.filter((a) => a.format === state.formatFilter);
+  const query = (state.searchQuery || '').trim().toLowerCase();
+  const filtered = assets.filter((a) => {
+    if (state.formatFilter !== 'all' && a.format !== state.formatFilter) return false;
+    if (!query) return true;
+    const hay = `${a.name || ''} ${a.group || ''} ${a.format || ''} ${a.filename || ''} ${a.id || ''}`.toLowerCase();
+    return hay.includes(query);
+  });
+
+  if (elAssetCount) {
+    elAssetCount.textContent = `${filtered.length} 项`;
+  }
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-search-state';
+    empty.textContent = query ? `未找到匹配「${state.searchQuery.trim()}」的资产` : '当前筛选下暂无资产';
+    elAssetDir.appendChild(empty);
+    return;
+  }
 
   const byGroup = new Map();
   for (const a of filtered) {
@@ -1396,29 +1455,51 @@ function buildDirectory(assets) {
     for (const item of items) {
       const li = document.createElement('li');
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'asset-item' + (state.activeAsset && state.activeAsset.id === item.id ? ' active' : '');
       btn.dataset.id = item.id;
+
+      const thumb = document.createElement('span');
+      thumb.className = 'asset-thumb';
+      thumb.innerHTML = getAssetIconSvg(item);
+
+      const body = document.createElement('span');
+      body.className = 'asset-body';
+
+      const topRow = document.createElement('span');
+      topRow.className = 'asset-top-row';
 
       const nameEl = document.createElement('span');
       nameEl.className = 'asset-name';
       nameEl.textContent = item.name;
+      nameEl.title = item.name;
+
+      const fmt = (item.format || 'glb').toUpperCase();
+      const fmtTag = document.createElement('span');
+      fmtTag.className = 'asset-fmt-tag';
+      fmtTag.textContent = fmt;
+
+      topRow.appendChild(nameEl);
+      topRow.appendChild(fmtTag);
 
       const subEl = document.createElement('span');
       subEl.className = 'asset-sub tabular';
-      const fmt = (item.format || 'glb').toUpperCase();
       const partsNote = item.meta.meshes ? ` · ${item.meta.meshes} 件` : '';
       let suffix = '';
       if (item.sculta_path) suffix = ' · 热重载';
       else if (item.format === 'fbx' && item.pbr_textures && Object.keys(item.pbr_textures).length > 0) suffix = ' · 4K 贴图';
       else if (item.meta.has_emissive) suffix = ' · 自发光';
-      subEl.textContent = `${fmt} · ${formatBytes(item.size_bytes)}${partsNote}${suffix}`;
+      subEl.textContent = `${formatBytes(item.size_bytes)}${partsNote}${suffix}`;
 
-      btn.appendChild(nameEl);
-      btn.appendChild(subEl);
+      body.appendChild(topRow);
+      body.appendChild(subEl);
+      btn.appendChild(thumb);
+      btn.appendChild(body);
       btn.onclick = () => {
         elExplode.value = '0';
         state.explode = 0;
         elExplodeVal.textContent = '0%';
+        syncSliderProgress(elExplode);
         closeMobileDrawers();
         loadAsset(item);
       };
@@ -1815,11 +1896,69 @@ if (elBtnShare) {
 
 elBtnTogglePanels.onclick = () => {
   document.body.classList.toggle('panels-hidden');
-  elBtnTogglePanels.textContent = document.body.classList.contains('panels-hidden') ? '显示面板' : '纯净视图';
+  const hidden = document.body.classList.contains('panels-hidden');
+  if (elTogglePanelsLabel) {
+    elTogglePanelsLabel.textContent = hidden ? '显示面板' : '纯净视图';
+  } else {
+    elBtnTogglePanels.textContent = hidden ? '显示面板' : '纯净视图';
+  }
 };
 
+// Inspector 3-tab switcher (光效 / 拆解 / 分件)
+const inspectorTabButtons = Array.from(document.querySelectorAll('.inspector-tabs [role="tab"]'));
+function activateInspectorTab(tabBtn) {
+  if (!tabBtn) return;
+  inspectorTabButtons.forEach((btn) => {
+    const isActive = btn === tabBtn;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-selected', String(isActive));
+    const panel = document.getElementById(btn.getAttribute('aria-controls'));
+    if (panel) panel.hidden = !isActive;
+  });
+}
+inspectorTabButtons.forEach((btn, idx) => {
+  btn.addEventListener('click', () => activateInspectorTab(btn));
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = (idx + (e.key === 'ArrowRight' ? 1 : -1) + inspectorTabButtons.length) % inspectorTabButtons.length;
+      inspectorTabButtons[next].focus();
+      activateInspectorTab(inspectorTabButtons[next]);
+    }
+  });
+});
+
+// Live asset library search
+if (elAssetSearch) {
+  elAssetSearch.addEventListener('input', () => {
+    state.searchQuery = elAssetSearch.value;
+    buildDirectory(state.assets);
+  });
+  elAssetSearch.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && elAssetSearch.value) {
+      elAssetSearch.value = '';
+      state.searchQuery = '';
+      buildDirectory(state.assets);
+    }
+  });
+}
+
+// Keep custom slider fill tracks synced
+document.querySelectorAll('input[type="range"]').forEach((slider) => {
+  slider.addEventListener('input', () => syncSliderProgress(slider));
+});
+
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    elAnimToggle.click();
+    return;
+  }
+  if (e.key === '1') { setCameraView('hero'); return; }
+  if (e.key === '2') { setCameraView('side'); return; }
+  if (e.key === '3') { setCameraView('top'); return; }
+  if (e.key === '4') { setCameraView('rear'); return; }
   if (e.key === 'h' || e.key === 'H') elBtnTogglePanels.click();
   if (e.key === 'r' || e.key === 'R') setCameraView('hero');
   if (e.key === 'w' || e.key === 'W') applyMode(state.mode === 'wire' ? 'pbr' : 'wire');
@@ -2017,5 +2156,6 @@ window.addEventListener('resize', () => {
 });
 
 applyBloom();
+syncAllSliders();
 animate();
 initApp();

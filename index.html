@@ -3,72 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Armory 3D · 本地资产检视与 Sculta 热重载</title>
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="modulepreload" href="/three/build/three.module.js" />
-  <link rel="modulepreload" href="/app.js" />
+  <title>Armory 3D · 空间资产展厅与检视工坊</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="modulepreload" href="./three/build/three.module.js" />
+  <link rel="modulepreload" href="./app.js" />
   <script type="importmap">
     {
       "imports": {
-        "three": "/three/build/three.module.js",
-        "three/addons/": "/three/examples/jsm/"
+        "three": "./three/build/three.module.js",
+        "three/addons/": "./three/examples/jsm/"
       }
     }
   </script>
 </head>
 <body>
+  <!-- Full-Bleed 3D WebGL Stage -->
   <div id="stage-wrap" data-env="armory">
     <canvas id="stage-canvas"></canvas>
   </div>
 
+  <!-- Top Floating Spatial Header -->
   <header class="topbar">
-    <div class="brand-group">
-      <h1 class="brand-wordmark">Armory 3D</h1>
-      <span id="active-meta" class="active-meta tabular">正在加载模型库...</span>
+    <div class="hud-pill brand-pill">
+      <div class="brand-lockup">
+        <svg class="brand-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="M10 2L17 6V14L10 18L3 14V6L10 2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+          <path d="M10 10L17 6M10 10L3 6M10 10V18" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" opacity="0.65" />
+        </svg>
+        <h1 class="brand-wordmark">Armory 3D</h1>
+      </div>
+      <span class="pill-divider hide-mobile" aria-hidden="true"></span>
+      <div class="active-asset-info hide-mobile">
+        <span id="active-title" class="active-title">正在加载模型...</span>
+        <span id="active-meta" class="active-meta tabular">正在扫描资产库...</span>
+      </div>
     </div>
-    <div class="topbar-actions">
-      <button id="btn-open-f3d" class="action-link local-only hide-mobile" disabled>F3D 独立窗</button>
-      <button id="btn-reveal-finder" class="action-link local-only hide-mobile" disabled>Finder 定位</button>
-      <button id="btn-open-blender" class="action-link action-primary local-only hide-mobile" disabled>在 Blender 打开</button>
-      <button id="btn-share-link" class="action-link public-only hide-mobile">复制链接</button>
-      <button id="btn-mobile-models" class="action-link mobile-only">模型库</button>
-      <button id="btn-mobile-controls" class="action-link mobile-only">特效与拆解</button>
-      <button id="btn-toggle-panels" class="action-link hide-mobile">纯净视图</button>
+
+    <div class="topbar-right">
+      <!-- Option B Highlight: Subtle Live Keyboard Shortcut Hints -->
+      <div class="shortcut-strip hide-compact" aria-label="快捷键提示">
+        <span class="kbd-hint"><kbd>Space</kbd> 播放</span>
+        <span class="kbd-hint"><kbd>1-4</kbd> 视角</span>
+        <span class="kbd-hint"><kbd>H</kbd> 纯净</span>
+      </div>
+
+      <nav class="hud-pill actions-pill" aria-label="工具栏操作">
+        <button id="btn-open-f3d" class="pill-btn local-only hide-mobile" type="button" disabled>
+          <svg class="btn-ico ico-accent" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5M6.5 3.5H3.5C2.95 3.5 2.5 3.95 2.5 4.5V12.5C2.5 13.05 2.95 13.5 3.5 13.5H11.5C12.05 13.5 12.5 13.05 12.5 12.5V9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>F3D 独立窗</span>
+        </button>
+
+        <button id="btn-reveal-finder" class="pill-btn local-only hide-mobile" type="button" disabled>
+          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2.2 4.5C2.2 3.8 2.8 3.2 3.5 3.2H6.4L7.7 4.7H12.5C13.2 4.7 13.8 5.3 13.8 6V11.5C13.8 12.2 13.2 12.8 12.5 12.8H3.5C2.8 12.8 2.2 12.2 2.2 11.5V4.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" />
+          </svg>
+          <span>Finder 定位</span>
+        </button>
+
+        <button id="btn-open-blender" class="pill-btn local-only hide-mobile" type="button" disabled>
+          <svg class="btn-ico ico-amber" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 2L13.5 5.2V10.8L8 14L2.5 10.8V5.2L8 2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+            <circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.35" />
+          </svg>
+          <span>在 Blender 打开</span>
+        </button>
+
+        <button id="btn-share-link" class="pill-btn public-only hide-mobile" type="button">
+          <svg class="btn-ico ico-accent" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M6.4 9.6L9.6 6.4M5.3 7.2L4 8.5C2.9 9.6 2.9 11.3 4 12.4C5.1 13.5 6.8 13.5 7.9 12.4L9.2 11.1M10.7 8.8L12 7.5C13.1 6.4 13.1 4.7 12 3.6C10.9 2.5 9.2 2.5 8.1 3.6L6.8 4.9" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+          </svg>
+          <span>复制链接</span>
+        </button>
+
+        <button id="btn-mobile-models" class="pill-btn mobile-only" type="button">资产库</button>
+        <button id="btn-mobile-controls" class="pill-btn mobile-only" type="button">检视台</button>
+
+        <button id="btn-toggle-panels" class="pill-btn pill-btn-accent hide-mobile" type="button">
+          <svg class="btn-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 8C3.5 5 5.6 3.7 8 3.7C10.4 3.7 12.5 5 14 8C12.5 11 10.4 12.3 8 12.3C5.6 12.3 3.5 11 2 8Z" stroke="currentColor" stroke-width="1.35" />
+            <circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.35" />
+          </svg>
+          <span id="toggle-panels-label">纯净视图</span>
+        </button>
+      </nav>
     </div>
   </header>
 
-  <aside class="drawer drawer-left" aria-label="本地模型库">
-    <div class="drawer-scroll">
-      <h2 id="library-title" class="section-title">本地模型库</h2>
-      <div id="seg-fmt" class="segmented full-width local-only" style="margin-bottom: 12px;" role="group" aria-label="格式筛选">
-        <button data-fmt="all" class="active">全部</button>
-        <button data-fmt="glb">GLB</button>
-        <button data-fmt="fbx">FBX</button>
+  <!-- Left Floating Island: Searchable Asset Library -->
+  <aside class="island island-left drawer drawer-left" aria-label="本地模型库">
+    <div class="island-header">
+      <h2 id="library-title" class="island-title">资产库</h2>
+      <span id="asset-count" class="count-pill tabular">0 项</span>
+    </div>
+
+    <div class="library-controls">
+      <div class="search-box">
+        <svg class="search-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="7.2" cy="7.2" r="4.6" stroke="currentColor" stroke-width="1.4" />
+          <path d="M10.7 10.7L13.8 13.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <input id="asset-search" type="search" placeholder="搜索 3D 资产、分组..." aria-label="搜索 3D 资产" autocomplete="off" />
       </div>
+
+      <div id="seg-fmt" class="segmented full-width local-only" role="group" aria-label="格式筛选">
+        <button type="button" data-fmt="all" class="active">全部</button>
+        <button type="button" data-fmt="glb">GLB</button>
+        <button type="button" data-fmt="fbx">FBX</button>
+      </div>
+    </div>
+
+    <div class="drawer-scroll">
       <div id="asset-directory"></div>
     </div>
+
     <div id="sculta-footer" class="sculta-footer hidden">
       <div id="sculta-status" class="sculta-status-line">等待 Sculta 文件保存...</div>
-      <button id="btn-rebuild" class="action-link">立即重编 .glb + .blend</button>
+      <button id="btn-rebuild" class="action-link" type="button">立即重编 .glb + .blend</button>
     </div>
   </aside>
 
-  <aside class="drawer drawer-right" aria-label="检视与特效控制">
+  <!-- Right Floating Island: Tabbed Spatial Inspector -->
+  <aside class="island island-right drawer drawer-right" aria-label="检视与特效控制">
+    <div class="inspector-tabs" role="tablist" aria-label="检视器分组">
+      <button type="button" role="tab" id="tab-lighting" aria-selected="true" aria-controls="panel-lighting" class="tab-btn active" data-tab="lighting">光效</button>
+      <button type="button" role="tab" id="tab-explode" aria-selected="false" aria-controls="panel-explode" class="tab-btn" data-tab="explode">拆解</button>
+      <button type="button" role="tab" id="tab-parts" aria-selected="false" aria-controls="panel-parts" class="tab-btn" data-tab="parts">
+        分件 <span id="parts-badge" class="tab-badge tabular">0</span>
+      </button>
+    </div>
+
     <div class="drawer-scroll">
-      <section class="section-block">
-        <h2 class="section-title">显示与棚拍光效</h2>
-        <div id="seg-mode" class="segmented full-width" role="group" aria-label="显示模式">
-          <button data-mode="pbr" class="active">PBR 实体</button>
-          <button data-mode="wire">拓扑线框</button>
-          <button data-mode="clay">白模查面</button>
+      <!-- Tab 1: Lighting & Energy VFX -->
+      <section id="panel-lighting" class="tab-panel" role="tabpanel" aria-labelledby="tab-lighting">
+        <div class="field-group">
+          <span class="field-caption">显示模式</span>
+          <div id="seg-mode" class="segmented full-width" role="group" aria-label="显示模式">
+            <button type="button" data-mode="pbr" class="active">PBR 实体</button>
+            <button type="button" data-mode="wire">拓扑线框</button>
+            <button type="button" data-mode="clay">白模查面</button>
+          </div>
         </div>
 
-        <div id="seg-env" class="segmented full-width" style="margin-top: 8px;" role="group" aria-label="棚拍光照">
-          <button data-env="armory" class="active">暗棚</button>
-          <button data-env="light">亮棚</button>
-          <button data-env="steel">冷棚</button>
-          <button data-env="black">纯黑</button>
+        <div class="field-group">
+          <span class="field-caption">棚拍环境光</span>
+          <div id="seg-env" class="segmented full-width" role="group" aria-label="棚拍光照">
+            <button type="button" data-env="armory" class="active">暗棚</button>
+            <button type="button" data-env="light">亮棚</button>
+            <button type="button" data-env="steel">冷棚</button>
+            <button type="button" data-env="black">纯黑</button>
+          </div>
         </div>
+
+        <div class="panel-divider"></div>
 
         <div class="control-row">
           <span class="control-label">自发光辉光 (Bloom)</span>
@@ -80,7 +171,7 @@
 
         <div class="slider-group">
           <div class="slider-header">
-            <span class="control-label">辉光强度</span>
+            <label for="slider-bloom" class="control-label">辉光强度</label>
             <span id="val-bloom" class="control-value tabular">0.42</span>
           </div>
           <input id="slider-bloom" type="range" min="0" max="1.4" step="0.05" value="0.42" />
@@ -88,11 +179,13 @@
 
         <div class="slider-group">
           <div class="slider-header">
-            <span class="control-label">棚拍曝光</span>
+            <label for="slider-exposure" class="control-label">棚拍曝光</label>
             <span id="val-exposure" class="control-value tabular">1.08</span>
           </div>
           <input id="slider-exposure" type="range" min="0.5" max="1.8" step="0.05" value="1.08" />
         </div>
+
+        <div class="panel-divider"></div>
 
         <div class="control-row">
           <span class="control-label">武器能量特效</span>
@@ -119,23 +212,24 @@
 
         <div class="slider-group">
           <div class="slider-header">
-            <span class="control-label">特效强度</span>
+            <label for="slider-fx" class="control-label">特效强度</label>
             <span id="val-fx" class="control-value tabular">1.00</span>
           </div>
           <input id="slider-fx" type="range" min="0.2" max="1.8" step="0.05" value="1.00" />
         </div>
       </section>
 
-      <section class="section-block">
-        <h2 class="section-title">结构拆解与自由拖拽</h2>
-
-        <div class="slider-group" style="margin-top: 4px;">
+      <!-- Tab 2: Explode, Free Drag & Stage -->
+      <section id="panel-explode" class="tab-panel" role="tabpanel" aria-labelledby="tab-explode" hidden>
+        <div class="slider-group" style="margin-top: 0;">
           <div class="slider-header">
-            <span class="control-label">分件爆炸拆解</span>
+            <label for="slider-explode" class="control-label">分件爆炸拆解</label>
             <span id="val-explode" class="control-value tabular">0%</span>
           </div>
           <input id="slider-explode" type="range" min="0" max="1" step="0.01" value="0" />
         </div>
+
+        <div class="panel-divider"></div>
 
         <div class="control-row">
           <span class="control-label">自由拖拽单个模块</span>
@@ -147,14 +241,16 @@
 
         <div id="drag-tools" class="drag-tools hidden">
           <div id="seg-gizmo" class="segmented full-width" role="group" aria-label="拖拽模式">
-            <button data-gmode="translate" class="active">自由移动</button>
-            <button data-gmode="rotate">自由旋转</button>
+            <button type="button" data-gmode="translate" class="active">自由移动</button>
+            <button type="button" data-gmode="rotate">自由旋转</button>
           </div>
           <div class="drag-hint-row">
             <span id="drag-selected-label" class="control-value">点击模型任意模块即可拖动</span>
-            <button id="btn-reset-parts" class="action-link">全部归位</button>
+            <button id="btn-reset-parts" class="action-link" type="button">全部归位</button>
           </div>
         </div>
+
+        <div class="panel-divider"></div>
 
         <div class="control-row">
           <span class="control-label">展台自动旋转</span>
@@ -173,32 +269,44 @@
         </div>
       </section>
 
-      <section class="section-block">
-        <h2 id="parts-title" class="section-title">独立分件</h2>
+      <!-- Tab 3: Individual Parts Outline -->
+      <section id="panel-parts" class="tab-panel" role="tabpanel" aria-labelledby="tab-parts" hidden>
+        <div class="parts-header-row">
+          <h2 id="parts-title" class="field-caption">独立分件</h2>
+          <span class="parts-tip">点击定位 · 图标显隐</span>
+        </div>
         <ul id="parts-list" class="parts-list"></ul>
       </section>
     </div>
   </aside>
 
+  <!-- Bottom Unified Floating Pill Dock: Timeline + Camera + Zoom -->
   <div class="bottom-dock-stack">
-    <div class="timeline-dock" aria-label="展示动画进度控制">
-      <button id="btn-anim-play" class="timeline-btn" title="播放 / 暂停展示动画">播放</button>
-      <input id="slider-anim" class="timeline-slider" type="range" min="0" max="1" step="0.002" value="0" aria-label="动画进度条" />
-      <span id="anim-stage-label" class="timeline-stage tabular">0% · 待机展示</span>
-      <button id="btn-anim-reset" class="timeline-btn" title="动画归零">归零</button>
-    </div>
-
-    <nav class="camera-dock" aria-label="机位视角与缩放">
-      <div id="seg-view" class="segmented">
-        <button data-view="hero" class="active">3/4 视角</button>
-        <button data-view="side">正侧视图</button>
-        <button data-view="top">俯视视图</button>
-        <button data-view="rear">背面视角</button>
+    <nav class="unified-dock" aria-label="动画进度与机位视角控制">
+      <div class="dock-timeline" aria-label="展示动画进度控制">
+        <button id="btn-anim-play" class="play-pill-btn" type="button" title="播放 / 暂停展示动画 (Space)">播放</button>
+        <input id="slider-anim" class="timeline-slider" type="range" min="0" max="1" step="0.002" value="0" aria-label="动画进度条" />
+        <span id="anim-stage-label" class="timeline-stage tabular">0% · 待机展示</span>
+        <button id="btn-anim-reset" class="ghost-pill-btn" type="button" title="动画归零">归零</button>
       </div>
-      <div class="segmented" role="group" aria-label="缩放控制">
-        <button id="btn-zoom-out" title="缩小 (-)">−</button>
-        <button id="btn-zoom-reset" title="重置镜头 (R)">100%</button>
-        <button id="btn-zoom-in" title="放大 (+)">+</button>
+
+      <span class="dock-sep" aria-hidden="true"></span>
+
+      <div class="dock-camera" aria-label="机位视角与缩放">
+        <div id="seg-view" class="segmented dock-views" role="group" aria-label="机位视角">
+          <button type="button" data-view="hero" class="active">3/4 视角</button>
+          <button type="button" data-view="side">正侧视图</button>
+          <button type="button" data-view="top">俯视视图</button>
+          <button type="button" data-view="rear">背面视角</button>
+        </div>
+
+        <span class="dock-sep dock-sep-sub" aria-hidden="true"></span>
+
+        <div class="zoom-group" role="group" aria-label="缩放控制">
+          <button id="btn-zoom-out" class="zoom-btn" type="button" title="缩小 (-)">−</button>
+          <button id="btn-zoom-reset" class="zoom-readout tabular" type="button" title="重置镜头 (R)">100%</button>
+          <button id="btn-zoom-in" class="zoom-btn" type="button" title="放大 (+)">+</button>
+        </div>
       </div>
     </nav>
   </div>
@@ -206,6 +314,6 @@
   <div id="loading-scrim" class="loading-scrim">正在加载模型...</div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
