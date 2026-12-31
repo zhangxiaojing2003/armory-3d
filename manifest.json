@@ -51,6 +51,30 @@
       }
     },
     {
+      "id": "thor_mjolnir_v2_pbr_4k.glb",
+      "name": "雷神之锤 Mjolnir V2",
+      "base_name": "雷神之锤 Mjolnir",
+      "filename": "thor_mjolnir_v2_pbr_4k.glb",
+      "format": "glb",
+      "group": "漫威 · 雷神神兵 (MCU)",
+      "group_key": "marvel",
+      "model_url": "./models/thor_mjolnir_v2_pbr_4k.glb",
+      "glb_url": "./models/thor_mjolnir_v2_pbr_4k.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 3554800,
+      "meta": {
+        "nodes": 22,
+        "meshes": 15,
+        "materials": 2,
+        "has_emissive": false,
+        "animations": []
+      }
+    },
+    {
       "id": "thor_mjolnir_pbr_4k.glb",
       "name": "雷神之锤 Mjolnir",
       "base_name": "雷神之锤 Mjolnir",
