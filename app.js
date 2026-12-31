@@ -629,6 +629,27 @@ function applyCompositePartTransforms() {
     obj.position.add(deltaWorld);
     obj.updateMatrixWorld(true);
   }
+
+  // Keep SOCKET_* empties welded 1:1 with the animated weapon rigid-body transform!
+  if (state.vfxSockets) {
+    for (const sock of Object.values(state.vfxSockets)) {
+      if (!sock || !sock.userData) continue;
+      if (!sock.userData._restWorldPos) {
+        sock.updateMatrixWorld(true);
+        sock.userData._restWorldPos = new THREE.Vector3().setFromMatrixPosition(sock.matrixWorld);
+      }
+      const pRel = sock.userData._restWorldPos.clone().sub(state.modelCenter);
+      pRel.applyQuaternion(state.weaponAnimQuat);
+      pRel.add(state.modelCenter).add(state.weaponAnimOffset);
+      if (sock.parent) {
+        sock.parent.updateMatrixWorld(true);
+        sock.position.copy(sock.parent.worldToLocal(pRel));
+      } else {
+        sock.position.copy(pRel);
+      }
+      sock.updateMatrixWorld(true);
+    }
+  }
 }
 
 function syncDragProxyToSelectedPart() {
@@ -708,6 +729,7 @@ function setAnimProgress(t) {
     energyFx.setAnimBoost(info.fxBoost);
     energyFx.setModaoState(info.modaoState || null);
     energyFx.setThorState(info.thorState || null);
+    energyFx.setStormState(info.stormState || null);
     energyFx.setLuciaState(info.luciaState || null);
     livingEnergy.setAnimBoost(info.fxBoost);
     if (info.modaoState) {
@@ -1111,15 +1133,21 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   state.modelRadius = Math.max(0.02, sphere.radius);
   state.modelCenter.copy(sphere.center);
 
-  // Reset emissive flag before traversing new model
+  // Reset emissive flag & VFX socket cache before traversing new model
   state.hasEmissiveMaterials = false;
+  state.vfxSockets = {};
   // Inspect meshes, tune glass/emissives, build explosion vectors (lazy wireframes)
   let totalTris = 0;
   let idx = 0;
   const modelCenterWorld = sphere.center.clone();
 
   model.traverse((obj) => {
-    if (!obj.isMesh) return;
+    if (!obj.isMesh) {
+      if (obj.name && obj.name.startsWith('SOCKET_')) {
+        state.vfxSockets[obj.name] = obj;
+      }
+      return;
+    }
     idx++;
     if (obj.geometry.index) {
       totalTris += obj.geometry.index.count / 3;
@@ -1254,7 +1282,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   // Bind weapon-specific VFX & real-time living energy shaders BEFORE applying initial timeline frame
   const detectedFx = detectWeaponPreset(asset);
   state.activePreset = detectedFx;
-  energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx);
+  energyFx.bindModel(state.parts, state.modelCenter, state.modelRadius, detectedFx, state.vfxSockets);
   livingEnergy.bindModel(state.parts, state.modelCenter, detectedFx);
 
   // Built-in GLB animations or procedural inspect timeline
@@ -1268,7 +1296,7 @@ function finalizeLoadedModel(model, animations, asset, preserveCamera) {
   } else {
     state.animDuration = 0;
   }
-  state.animCycleSec = detectedFx === 'modao' ? 13.0 : 6.5;
+  state.animCycleSec = detectedFx === 'modao' ? 13.0 : (detectedFx === 'stormbreaker' ? 11.5 : (detectedFx === 'mjolnir' ? 9.5 : 6.5));
   setAnimPlaying(false);
   // Modao lands on 92% (F330 Awakened Hero Hold: full fractured blade visible + scabbard cleanly parked below)
   // while 0%->100% scrubs 1:1 through F001 Sheathed -> Unsheathe -> Shatter Whip Arc -> Snap-Back -> Hero Hold!
@@ -1575,6 +1603,8 @@ async function initApp() {
   }
 
   let initial =
+    state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v5')) ||
+    state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v4')) ||
     state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v3')) ||
     state.assets.find((a) => a.id.toLowerCase().includes('stormbreaker_v2')) ||
     state.assets.find((a) => a.id.toLowerCase().includes('thor')) ||
@@ -2085,15 +2115,22 @@ function animate() {
       }
     } else if (state.fxEnabled) {
       // Dynamic ice-blue Asgardian lightning relight hugging Mjolnir head / Stormbreaker blade!
+      const stormSurge = Math.max(surge, energyFx.asgardSurge || 0);
+      const stDemo = energyFx.stormState;
+      const impFlash = stDemo ? (stDemo.impactFlash || 0) : 0;
+      const demoFlash = stDemo ? Math.max(stDemo.skyStrike || 0, (stDemo.impactPower || 0) * 1.15, impFlash * 1.55, (stDemo.bifrostBeam || 0) * 0.55) : 0;
+      livingEnergy.setAnimBoost(Math.max(energyFx.animBoost || 0, stormSurge * 0.85, demoFlash * 1.15));
       const headPart = state.parts.find((p) => p.visible && /head_body|axe_blade|hammer_poll/i.test(p.name || ''));
       if (headPart) {
         const hb = new THREE.Box3().setFromObject(headPart.obj);
         const hc = new THREE.Vector3();
         hb.getCenter(hc);
-        thorReactorLight.position.set(hc.x, hc.y + 0.08, hc.z + 0.16);
-        thorReactorLight.intensity = (0.32 + 0.14 * Math.sin(tNow * 7.5) + surge * 0.55) * Math.max(0.5, state.fxIntensity);
-        thorEyesLight.position.set(hc.x, hc.y - 0.06, hc.z - 0.14);
-        thorEyesLight.intensity = (0.22 + 0.10 * Math.cos(tNow * 9.0) + surge * 0.40) * Math.max(0.5, state.fxIntensity);
+        thorReactorLight.distance = 0.78 + demoFlash * 0.72;
+        thorEyesLight.distance = 0.65 + demoFlash * 0.55;
+        thorReactorLight.position.set(hc.x - 0.04, Math.max(0.06, hc.y + 0.14 - impFlash * 0.16), hc.z + 0.22);
+        thorReactorLight.intensity = (0.36 + 0.14 * Math.sin(tNow * 11.0) + stormSurge * 0.90 + demoFlash * 1.95) * Math.max(0.5, state.fxIntensity);
+        thorEyesLight.position.set(hc.x + 0.06, Math.max(0.04, hc.y - 0.08 - impFlash * 0.04), hc.z - 0.18);
+        thorEyesLight.intensity = (0.24 + 0.10 * Math.cos(tNow * 13.5) + stormSurge * 0.62 + demoFlash * 1.35) * Math.max(0.5, state.fxIntensity);
       } else {
         thorReactorLight.intensity = 0;
         thorEyesLight.intensity = 0;

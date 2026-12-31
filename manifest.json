@@ -99,6 +99,54 @@
       }
     },
     {
+      "id": "thor_stormbreaker_v5_pbr_4k.glb",
+      "name": "风暴战斧 Stormbreaker V5",
+      "base_name": "风暴战斧 Stormbreaker",
+      "filename": "thor_stormbreaker_v5_pbr_4k.glb",
+      "format": "glb",
+      "group": "漫威 · 雷神神兵 (MCU)",
+      "group_key": "marvel",
+      "model_url": "./models/thor_stormbreaker_v5_pbr_4k.glb",
+      "glb_url": "./models/thor_stormbreaker_v5_pbr_4k.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 3218148,
+      "meta": {
+        "nodes": 23,
+        "meshes": 9,
+        "materials": 2,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
+      "id": "thor_stormbreaker_v4_pbr_4k.glb",
+      "name": "风暴战斧 Stormbreaker V4",
+      "base_name": "风暴战斧 Stormbreaker",
+      "filename": "thor_stormbreaker_v4_pbr_4k.glb",
+      "format": "glb",
+      "group": "漫威 · 雷神神兵 (MCU)",
+      "group_key": "marvel",
+      "model_url": "./models/thor_stormbreaker_v4_pbr_4k.glb",
+      "glb_url": "./models/thor_stormbreaker_v4_pbr_4k.glb",
+      "model_path": null,
+      "glb_path": null,
+      "blend_path": null,
+      "sculta_path": null,
+      "pbr_textures": {},
+      "size_bytes": 3667064,
+      "meta": {
+        "nodes": 18,
+        "meshes": 4,
+        "materials": 2,
+        "has_emissive": true,
+        "animations": []
+      }
+    },
+    {
       "id": "thor_stormbreaker_v3_pbr_4k.glb",
       "name": "风暴战斧 Stormbreaker V3",
       "base_name": "风暴战斧 Stormbreaker",

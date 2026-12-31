@@ -41,63 +41,223 @@ export function evaluateInspectTimeline(presetKey, parts, t) {
   let fxBoost = 0;
 
   if (presetKey === 'mjolnir') {
-    // MCU Thor's Mjolnir Heroic Worthiness Summon & Thunder Overcharge Choreography
-    // Keeps front etched Triquetra, 3D Odin Crown Runes & bevel knotwork proudly facing viewer (NEVER spinning backside!)
-    const wakeEnv = pulse(t, 0.02, 0.18, 0.84, 0.98);
-    const raiseEnv = pulse(t, 0.14, 0.36, 0.74, 0.94);
-    const stormSurge = Math.max(pulse(t, 0.36, 0.52, 0.72, 0.86), pulse(t, 0.08, 0.18, 0.24, 0.34) * 0.45);
-    const tremor = Math.sin(t * Math.PI * 16.0) * 0.0022 * pulse(t, 0.04, 0.14, 0.22, 0.32);
-    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.008 * raiseEnv;
+    // MCU Thor's Mjolnir 5-Act Cinema Showcase (synced with Stormbreaker V5 visual & kinetic standard):
+    //   Act 1 ( 0%–19%): 妙尔尼尔苏醒 · 奥丁符阵微颤  (Worthy Floor Tremor + Etched 9-Realm Seal)
+    //   Act 2 (19%–43%): 雷神甩锤 · 飞旋电离雷涡      (Heroic Lift + High-Speed 720° Mjolnir Spin-Up + Razor Vortex)
+    //   Act 3 (43%–62%): 苍穹引雷 · 奥丁神纹满载      (Overhead Anticipation Wind-Up + 3 Sky-to-Crown Thunderbolts)
+    //   Act 4 (62%–84%): 神锤轰地 · 雷暴冲击波        (Explosive Snap Slam -> Exact Strike-Face Ground Plant + Plasma Slash + Impact Burst & Fissures)
+    //   Act 5 (84%–100%): 神锤镇地 · 余电萦绕         (Controlled Heavy Extraction -> Clean Hero Rest + Dying Arcs)
+    const wakeEnv = pulse(t, 0.015, 0.08, 0.16, 0.23);
 
-    // -Z tilt pitches hammer head (-X) proudly UPWARD (+34°) while leather strap drapes naturally downward!
-    const pitchUpZ = -0.60 * raiseEnv + Math.sin(t * Math.PI * 2.0) * 0.04 * raiseEnv;
-    // Gentle heroic presentation yaw & roll so top Odin crown & bevel knotwork glint directly at camera
-    const yawY = -0.26 * raiseEnv + Math.sin(smoothstep(0.32, 0.78, t) * Math.PI * 2.0) * 0.22 * raiseEnv;
-    const rollX = 0.22 * raiseEnv;
+    // Act 2: Iconic Mjolnir high-speed 720° helicopter spin-up
+    const cycloneEnv = pulse(t, 0.19, 0.25, 0.39, 0.45);
+    const spinU = smoothstep(0.20, 0.43, t);
+    const spinYaw = spinU * Math.PI * 4.0; // Two crisp full 360° revolutions!
 
-    if (t < 0.22) stageLabel = '妙尔尼尔苏醒 · 雷霆共鸣';
-    else if (t < 0.50) stageLabel = '神锤凌空 · 奥丁咒文觉醒';
-    else if (t < 0.80) stageLabel = '阿斯加德雷暴 · 高压聚能';
-    else stageLabel = '神锤落定 · 雷霆余韵';
+    // Act 3: Overhead lightning charge + brief cock-back anticipation before slam
+    const windupRise = smoothstep(0.42, 0.51, t);
+    const slamDropU = smoothstep(0.628, 0.668, t);
+    const slamAccel = Math.pow(slamDropU, 2.40); // Heavy downward acceleration into floor contact!
+    const windupEnv = windupRise * (1.0 - slamAccel);
+    const anticCock = pulse(t, 0.585, 0.620, 0.630, 0.646);
+    const skyStrike = pulse(t, 0.455, 0.505, 0.595, 0.642);
+
+    // Act 4: Violent Hammer Slam planting SOCKET_Strike_Front cleanly on Y=0 at t = 0.668!
+    const slamHold = slamAccel * (1.0 - smoothstep(0.795, 0.915, t));
+    const slashWave = pulse(t, 0.626, 0.644, 0.668, 0.692);
+    const slashSweep = Math.pow(smoothstep(0.626, 0.684, t), 1.45);
+
+    // Strictly asymmetric post-contact impact trigger (ZERO pre-impact flash leak while hammer is mid-air!)
+    const impactShock = smoothstep(0.666, 0.855, t);
+    const impactPower = pulse(t, 0.665, 0.673, 0.728, 0.855);
+    const impactFlash = t <= 0.665
+      ? 0.0
+      : smoothstep(0.665, 0.670, t) * Math.exp(-Math.pow((t - 0.670) / 0.032, 1.75));
+    const slamRecoil = t <= 0.665
+      ? 0.0
+      : smoothstep(0.665, 0.669, t) * Math.exp(-Math.pow((t - 0.669) / 0.018, 1.8));
+
+    // Etched Odin floor seal: wakes in Act 1, scorched pulse on slam, fades cleanly before Act 5
+    const portalGlow = THREE.MathUtils.clamp(
+      Math.max(
+        pulse(t, 0.015, 0.08, 0.21, 0.30) * 0.78,
+        pulse(t, 0.666, 0.678, 0.755, 0.865) * 0.72
+      ),
+      0,
+      1
+    );
+
+    const stormSurge = THREE.MathUtils.clamp(
+      Math.max(wakeEnv * 0.55, cycloneEnv * 0.80, skyStrike * 1.0, impactPower * 1.0, impactFlash * 1.0),
+      0,
+      1
+    );
+
+    // Exact Y kinematics for Mjolnir V2 (modelCenter.y ≈ 0.108, SOCKET_Strike_Front at (-0.208, -0.108)):
+    //   - Wind-up (pitchZ = -0.52): liftY = +0.138 keeps strap tail ~10.5cm clear of floor & head cleanly below top HUD
+    //   - Ground-plant slam (pitchZ = +0.26 rad): liftY = +0.066 seats lower front corner squarely at Y ≈ -0.003m!
+    const liftY =
+      0.032 * wakeEnv +
+      0.135 * cycloneEnv +
+      (0.138 + 0.022 * anticCock) * windupEnv +
+      0.066 * slamHold +
+      0.009 * slamRecoil +
+      Math.sin(t * Math.PI * 10.0) * 0.006 * cycloneEnv;
+
+    const tremorMag = 0.0028 * Math.max(wakeEnv * 0.85, skyStrike * 0.95, slamRecoil * 1.6);
+    const tremorX = Math.sin(t * Math.PI * 64.0) * tremorMag;
+    const tremorZ = Math.cos(t * Math.PI * 52.0) * tremorMag * 0.8;
+
+    const pitchUpZ =
+      -0.12 * wakeEnv
+      - 0.20 * cycloneEnv
+      - (0.52 + 0.08 * anticCock) * windupEnv
+      + 0.26 * slamHold
+      - 0.028 * slamRecoil;
+    const yawY = spinYaw - 0.18 * windupEnv + 0.12 * slamHold;
+    const rollX = 0.26 * cycloneEnv + 0.16 * windupEnv - 0.08 * slamHold;
+
+    if (t < 0.19) stageLabel = '妙尔尼尔苏醒 · 雷霆共鸣';
+    else if (t < 0.43) stageLabel = '雷神甩锤 · 飞旋电离雷涡';
+    else if (t < 0.625) stageLabel = '苍穹引雷 · 奥丁咒文满载';
+    else if (t < 0.84) stageLabel = '神锤轰地 · 雷暴冲击波';
+    else stageLabel = '神锤镇地 · 雷霆余韵';
 
     fxBoost = stormSurge;
     const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawY, pitchUpZ, 'YXZ'));
-    const weaponOffset = new THREE.Vector3(tremor, 0.052 * raiseEnv + 0.014 * wakeEnv + hoverBob, 0);
+    const weaponOffset = new THREE.Vector3(tremorX, Math.max(0.0, liftY), tremorZ);
     return {
       stageLabel,
       fxBoost,
       weaponQuat,
       weaponOffset,
-      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge }
+      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge },
+      stormState: {
+        portalGlow,
+        bifrostBeam: 0,
+        cycloneSpin: cycloneEnv,
+        skyStrike,
+        slashWave,
+        slashSweep,
+        impactShock,
+        impactPower,
+        impactFlash,
+        arcSurge: stormSurge,
+        t
+      }
     };
   }
 
   if (presetKey === 'stormbreaker') {
-    // MCU Infinity War / Endgame Stormbreaker Bifrost Summon & Uru Blade Thunder Surge
-    // Heroic angled display keeping the full crescent Uru axe blade, hammer poll & Groot handle facing viewer!
-    const liftEnv = pulse(t, 0.04, 0.24, 0.78, 0.96);
-    const stormSurge = Math.max(pulse(t, 0.30, 0.48, 0.70, 0.86), pulse(t, 0.10, 0.20, 0.26, 0.34) * 0.40);
-    const hoverBob = Math.sin(t * Math.PI * 4.0) * 0.012 * liftEnv;
+    // MCU Infinity War "Wakanda Bifrost Arrival" 5-Act Cinema Showcase (Refined v2):
+    //   Act 1 ( 0%–20%): 虹桥降临 · 阿斯加德符阵展开  (Crisp Prismatic Bifrost Streams + Etched 9-Realm Seal)
+    //   Act 2 (20%–44%): 战斧凌空 · 瓦坎达飞旋雷涡    (Heroic Lift + 720° Boomerang Cyclone Spin + Aligned Razor Vortex)
+    //   Act 3 (44%–62%): 苍穹引雷 · 乌鲁符文满载      (High Overhead Cleave Wind-Up + Anticipation + 3 Sky Thunderbolts)
+    //   Act 4 (62%–83%): 雷霆劈地 · 虹桥冲击波        (Explosive Snap Cleave -> Exact Blade Ground-Plant + Hit-Stop + Plasma Slash + Shockwave & Ground Fissures)
+    //   Act 5 (83%–100%): 雷神归位 · 余电萦绕         (Controlled Heavy Extraction -> Clean Hero Rest + Dying Arcs)
+    const bifrostBeam = pulse(t, 0.01, 0.075, 0.165, 0.235);
+    const act1Tremor = pulse(t, 0.03, 0.09, 0.17, 0.23);
 
-    // Gentle heroic -18° upward head poise + graceful ±22° front-facing showcase sweep (never turns edge-on!)
-    const pitchUpZ = -0.32 * liftEnv - 0.06 * stormSurge;
-    const yawSweep = Math.sin(smoothstep(0.20, 0.82, t) * Math.PI * 2.0) * 0.36 * liftEnv;
-    const rollX = 0.12 * liftEnv;
+    // Act 2: Dramatic Wakanda boomerang levitation & 720° cyclone spin
+    const cycloneEnv = pulse(t, 0.20, 0.255, 0.395, 0.455);
+    const spinU = smoothstep(0.21, 0.435, t);
+    const spinYaw = spinU * Math.PI * 4.0; // Two crisp 360° Wakanda cyclone revolutions
 
-    if (t < 0.24) stageLabel = '暴风战斧苏醒 · 虹桥感召';
-    else if (t < 0.56) stageLabel = '战斧凌空 · 乌鲁双刃展势';
-    else if (t < 0.82) stageLabel = '阿斯加德雷暴 · 高压聚能';
-    else stageLabel = '虹桥落定 · 战斧归位';
+    // Act 3: High overhead cleave wind-up + subtle final back-cock anticipation right before strike
+    const windupRise = smoothstep(0.425, 0.515, t);
+    const strikeDropU = smoothstep(0.628, 0.668, t); // Explosive ~0.46s snap strike!
+    const strikeAccel = Math.pow(strikeDropU, 2.35); // Heavy acceleration into impact!
+    const windupEnv = windupRise * (1.0 - strikeAccel);
+    // Brief anticipation cock-back right at t = 0.60..0.635 before the axe snaps downward
+    const anticCock = pulse(t, 0.585, 0.620, 0.630, 0.646);
+    const skyStrike = pulse(t, 0.455, 0.505, 0.595, 0.642);
+
+    // Act 4: Explosive downward axe-cleave ("Bring Me Thanos!") planting the blade cleanly onto Y=0 at t = 0.668!
+    const cleaveHold = strikeAccel * (1.0 - smoothstep(0.795, 0.915, t));
+    // Crisp high-speed plasma blade slash strictly during the downward swing (t = 0.626..0.692), ZERO post-impact lingering!
+    const slashWave = pulse(t, 0.626, 0.644, 0.668, 0.694);
+    const slashSweep = Math.pow(smoothstep(0.626, 0.684, t), 1.45);
+
+    // Ground impact triggers STRICTLY at blade contact t = 0.666 (ZERO pre-impact flash leak while axe is mid-air!)
+    const impactShock = smoothstep(0.666, 0.855, t);
+    const impactPower = pulse(t, 0.665, 0.673, 0.728, 0.855);
+    // Asymmetric single-sided impact flash: strictly 0 before contact, razor-fast burst at t = 0.668, organic decay
+    const impactFlash = t <= 0.665
+      ? 0.0
+      : smoothstep(0.665, 0.670, t) * Math.exp(-Math.pow((t - 0.670) / 0.032, 1.75));
+    const slamRecoil = t <= 0.665
+      ? 0.0
+      : smoothstep(0.665, 0.669, t) * Math.exp(-Math.pow((t - 0.669) / 0.018, 1.8));
+
+    // Bifrost 9-Realm floor seal: crisp during Act 1 arrival, restrained scorched pulse on impact, fades cleanly before Act 5!
+    const portalGlow = THREE.MathUtils.clamp(
+      Math.max(
+        pulse(t, 0.015, 0.075, 0.21, 0.31) * 0.82,
+        pulse(t, 0.666, 0.678, 0.755, 0.865) * 0.68
+      ),
+      0,
+      1
+    );
+
+    const stormSurge = THREE.MathUtils.clamp(
+      Math.max(bifrostBeam * 0.68, cycloneEnv * 0.78, skyStrike * 1.0, impactPower * 1.0, impactFlash * 1.0),
+      0,
+      1
+    );
+
+    // Exact Y kinematics for Stormbreaker V5 (modelCenter.y ≈ 0.239, SOCKET_VFX_TIP at (-0.317, -0.239)):
+    //   - Overhead wind-up: liftY = +0.215m & pitchZ = -0.64 keep hammerhead cleanly below top HUD bar AND Groot tail ~15cm clear of floor!
+    //   - Ground-plant cleave (pitchZ = +0.34 rad): liftY = +0.086m seats SOCKET_VFX_TIP cleanly at Y ≈ -0.004m
+    const liftY =
+      0.048 * bifrostBeam +
+      0.165 * cycloneEnv +
+      (0.212 + 0.030 * anticCock) * windupEnv +
+      0.086 * cleaveHold +
+      0.010 * slamRecoil +
+      Math.sin(t * Math.PI * 10.0) * 0.007 * cycloneEnv;
+
+    const tremorMag = 0.0036 * Math.max(act1Tremor * 0.7, skyStrike * 0.95, slamRecoil * 1.65);
+    const tremorX = Math.sin(t * Math.PI * 64.0) * tremorMag;
+    const tremorZ = Math.cos(t * Math.PI * 52.0) * tremorMag * 0.8;
+
+    // Composite heroic weapon attitude (Three.js Y-up: -Z pitches axe head -X UP, +Z cleaves axe head DOWN!)
+    const pitchZ =
+      -0.16 * bifrostBeam
+      - 0.22 * cycloneEnv
+      - (0.63 + 0.10 * anticCock) * windupEnv
+      + 0.34 * cleaveHold
+      - 0.032 * slamRecoil;
+    const yawY = spinYaw - 0.16 * windupEnv + 0.12 * cleaveHold;
+    const rollX = 0.24 * cycloneEnv + 0.14 * windupEnv - 0.08 * cleaveHold;
+
+    if (t < 0.21) stageLabel = '虹桥降临 · 阿斯加德符阵展开';
+    else if (t < 0.44) stageLabel = '战斧凌空 · 瓦坎达飞旋雷涡';
+    else if (t < 0.625) stageLabel = '苍穹引雷 · 乌鲁符文满载';
+    else if (t < 0.84) stageLabel = '雷霆劈地 · 虹桥冲击波';
+    else stageLabel = '雷神归位 · 余电萦绕';
 
     fxBoost = stormSurge;
-    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawSweep, pitchUpZ, 'YXZ'));
-    const weaponOffset = new THREE.Vector3(0, 0.068 * liftEnv + hoverBob, 0);
+    const weaponQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(rollX, yawY, pitchZ, 'YXZ'));
+    const weaponOffset = new THREE.Vector3(tremorX, Math.max(0.0, liftY), tremorZ);
     return {
       stageLabel,
       fxBoost,
       weaponQuat,
       weaponOffset,
-      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge }
+      thorState: { ventPuff: 0, chamberPuff: 0, arcSurge: stormSurge },
+      stormState: {
+        portalGlow,
+        bifrostBeam,
+        cycloneSpin: cycloneEnv,
+        skyStrike,
+        slashWave,
+        slashSweep,
+        impactShock,
+        impactPower,
+        impactFlash,
+        arcSurge: stormSurge,
+        t
+      }
     };
   }
 

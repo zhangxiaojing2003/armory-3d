@@ -24,8 +24,8 @@ export const KIND_MAP = {
   lucia: 4,
   optic: 5,
   tangdao: 6,
-  mjolnir: 0,
-  stormbreaker: 0,
+  mjolnir: 7,
+  stormbreaker: 7,
   chiron: 0
 };
 
@@ -99,6 +99,15 @@ vec3 computeLivingSurfaceFlow(vec3 baseEm, vec3 lp, float t, float boost, int ki
     float flow = 0.72 + 0.36 * sin(lp.x * 22.0 + t * 5.2 + lp.y * 14.0);
     float breath = 0.84 + 0.24 * sin(t * 3.0);
     return baseEm * flow * breath * (1.0 + boost * 0.55);
+  }
+
+  if (kind == 7) {
+    // Stormbreaker & Mjolnir: crackling Bifrost ionized rune pulses racing along Uru spine & crown
+    float spineRace = pow(0.5 + 0.5 * sin(lp.y * 34.0 - t * 9.5 + lp.x * 16.0), 2.4);
+    float crackle = 0.78 + 0.26 * sin(t * 23.0 + lp.y * 42.0) * sin(t * 13.7 - lp.x * 31.0);
+    float surge = 1.0 + boost * 1.45;
+    vec3 bifrostCyan = vec3(0.20, 0.80, 1.0) * (spineRace * 0.55 + boost * 0.72) * lum;
+    return baseEm * (0.68 + 0.72 * spineRace) * crackle * surge + bifrostCyan;
   }
 
   return baseEm;

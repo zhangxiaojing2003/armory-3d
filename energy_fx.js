@@ -137,20 +137,87 @@ function updateRibbonGeometry(geo, points, cameraPos, halfWidth) {
   geo.computeBoundingSphere();
 }
 
-function buildLightningPath(start, end, numSegments, jitterScale, archOutVec) {
+function updateTaperedRibbonGeometry(geo, points, cameraPos, halfWidth) {
+  const count = points.length;
+  if (count < 2) return;
+  const arr = geo.attributes.position.array;
+  const segDir = new THREE.Vector3();
+  const toCam = new THREE.Vector3();
+  const side = new THREE.Vector3();
+
+  for (let i = 0; i < count; i++) {
+    const p = points[i];
+    if (i === 0) segDir.subVectors(points[1], p);
+    else if (i === count - 1) segDir.subVectors(p, points[i - 1]);
+    else segDir.subVectors(points[i + 1], points[i - 1]);
+    if (segDir.lengthSq() < 1e-10) segDir.set(1, 0, 0);
+    segDir.normalize();
+
+    toCam.subVectors(cameraPos, p).normalize();
+    side.crossVectors(segDir, toCam);
+    if (side.lengthSq() < 1e-8) side.set(0, 1, 0);
+    side.normalize();
+
+    // Thick high-energy root at impact point -> razor-tapered lightning fissure tip
+    const t = i / (count - 1);
+    const w = halfWidth * Math.pow(Math.max(0.02, 1.0 - t * 0.92), 0.78);
+    const b = i * 6;
+    arr[b + 0] = p.x + side.x * w;
+    arr[b + 1] = p.y + side.y * w;
+    arr[b + 2] = p.z + side.z * w;
+    arr[b + 3] = p.x - side.x * w;
+    arr[b + 4] = p.y - side.y * w;
+    arr[b + 5] = p.z - side.z * w;
+  }
+  geo.attributes.position.needsUpdate = true;
+  geo.computeBoundingSphere();
+}
+
+function samplePolylineRange(fullPts, maxFrac, outCount) {
+  const n = fullPts.length;
+  if (n < 2) return fullPts;
+  const clamped = Math.max(0.04, Math.min(1.0, maxFrac));
+  const out = [];
+  const lastIdx = (n - 1) * clamped;
+  for (let i = 0; i < outCount; i++) {
+    const f = (i / (outCount - 1)) * lastIdx;
+    const i0 = Math.min(n - 2, Math.floor(f));
+    const frac = f - i0;
+    out.push(new THREE.Vector3().lerpVectors(fullPts[i0], fullPts[i0 + 1], frac));
+  }
+  return out;
+}
+
+function buildLightningPath(start, end, numSegments, jitterScale, archOutVec, archRatio = 0.085) {
   const steps = Math.max(2, Math.round(Math.log2(numSegments)));
   const span = start.distanceTo(end);
   let disp = span * jitterScale;
   let curr = [start.clone(), end.clone()];
+  const segDir = new THREE.Vector3();
+  const rnd = new THREE.Vector3();
+  const perp = new THREE.Vector3();
   for (let s = 0; s < steps; s++) {
     const next = [curr[0]];
     for (let i = 0; i < curr.length - 1; i++) {
-      const mid = new THREE.Vector3().addVectors(curr[i], curr[i + 1]).multiplyScalar(0.5);
-      mid.x += (Math.random() - 0.5) * 2.0 * disp;
-      mid.y += (Math.random() - 0.5) * 2.0 * disp;
-      mid.z += (Math.random() - 0.5) * 2.0 * disp;
-      if (s === 0 && archOutVec) mid.addScaledVector(archOutVec, span * 0.085);
-      next.push(mid, curr[i + 1]);
+      const a = curr[i];
+      const b = curr[i + 1];
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+      segDir.subVectors(b, a);
+      if (segDir.lengthSq() > 1e-10) {
+        segDir.normalize();
+        rnd.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+        // Perpendicular displacement gives crisp angular lightning elbows instead of muddy zig-zags
+        perp.copy(rnd).addScaledVector(segDir, -rnd.dot(segDir));
+        if (perp.lengthSq() > 1e-8) perp.normalize();
+        const kink = (s <= 1 ? (0.7 + Math.random() * 1.15) : (0.45 + Math.random() * 0.95));
+        mid.addScaledVector(perp, disp * kink);
+      } else {
+        mid.x += (Math.random() - 0.5) * 2.0 * disp;
+        mid.y += (Math.random() - 0.5) * 2.0 * disp;
+        mid.z += (Math.random() - 0.5) * 2.0 * disp;
+      }
+      if (s === 0 && archOutVec) mid.addScaledVector(archOutVec, span * archRatio);
+      next.push(mid, b);
     }
     curr = next;
     disp *= 0.54;
@@ -205,11 +272,16 @@ export class WeaponEnergyFX {
     this.animBoost = 0.0; // Driven by inspect timeline (e.g. shatter peak / flame surge / halo expand)
     this.modaoState = null; // Synced with GN_Modao_Shatter curved whip arc parameters
     this.thorState = null;  // Synced with M4A1-Thor 3-way cryogenic vent plumes
+    this.stormState = null; // Synced with Stormbreaker / Mjolnir 5-act Bifrost cinema timeline
     this.luciaState = null; // Synced with Lucia DawnFeather golden plasma slash arc wave
 
     this.parts = [];
+    this.vfxSockets = {};
     this.modelRadius = 0.5;
     this.modelCenter = new THREE.Vector3();
+    this.asgardSurge = 0;
+    this._thorSparksSeeded = false;
+    this._asgardSparksSeeded = false;
     this._time = 0;
     this._accum = 0;
     this._reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -235,6 +307,7 @@ export class WeaponEnergyFX {
     this.flameTex = makeFlameTexture();
 
     this._initThorSystem();
+    this._initAsgardStormSystem();
     this._initModaoSystem();
     this._initDragonSystem();
     this._initLuciaSystem();
@@ -401,6 +474,531 @@ export class WeaponEnergyFX {
       gillL:   buildCryoJet(0.092, 0.052, 8.3), // Left dragon-head gill cooling slit
       gillR:   buildCryoJet(0.092, 0.052, 11.9) // Right dragon-head gill cooling slit
     };
+  }
+
+  // ===== 1B. STORMBREAKER & MJOLNIR: Cinema-Grade 3-Tier MCU Bifrost Storm Lightning =====
+  // Dedicated high-frequency jagged multi-fork plasma system (white-hot core + cyan sheath + indigo corona)
+  // anchored directly to `SOCKET_VFX_*` GLB nodes + directional 3D velocity-streaked electric sparks!
+  _initAsgardStormSystem() {
+    this.asgardGroup = new THREE.Group();
+    this.group.add(this.asgardGroup);
+
+    this.asgardCoreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xeaf9ff).multiplyScalar(2.65),
+      transparent: true, opacity: 0.94, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardCyanMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x0cb2ff).multiplyScalar(2.25),
+      transparent: true, opacity: 0.56, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardIndigoMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x0a38ff).multiplyScalar(1.55),
+      transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+
+    const makeTriBolt = (numPts, wScale, lifeMin, lifeMax) => {
+      const coreGeo = createRibbonGeometry(numPts);
+      const cyanGeo = createRibbonGeometry(numPts);
+      const indigoGeo = createRibbonGeometry(numPts);
+      const coreMesh = new THREE.Mesh(coreGeo, this.asgardCoreMat);
+      const cyanMesh = new THREE.Mesh(cyanGeo, this.asgardCyanMat);
+      const indigoMesh = new THREE.Mesh(indigoGeo, this.asgardIndigoMat);
+      coreMesh.frustumCulled = false;
+      cyanMesh.frustumCulled = false;
+      indigoMesh.frustumCulled = false;
+      this.asgardGroup.add(indigoMesh, cyanMesh, coreMesh);
+      return {
+        coreGeo, cyanGeo, indigoGeo, coreMesh, cyanMesh, indigoMesh,
+        points: [], widthScale: wScale,
+        timer: Math.random() * lifeMax,
+        life: lifeMin + Math.random() * (lifeMax - lifeMin),
+        lifeMin, lifeMax,
+        visible: true
+      };
+    };
+
+    // 11 primary hero lightning discharges with staggered organic lifetimes
+    this.asgardBolts = [];
+    for (let i = 0; i < 11; i++) {
+      this.asgardBolts.push(makeTriBolt(17, 0.78 + (i < 4 ? 0.35 : 0.15) * Math.random(), 0.032, 0.076));
+    }
+
+    // 10 tight surface-crawling micro-arcs hugging cutting edge, spine flutes & Groot bark
+    this.asgardCrawlArcs = [];
+    for (let i = 0; i < 10; i++) {
+      this.asgardCrawlArcs.push(makeTriBolt(13, 0.48 + Math.random() * 0.22, 0.026, 0.062));
+    }
+
+    // 18 sharp multi-order jagged fork branches snapping off primary bolt elbows
+    this.asgardBranches = [];
+    for (let i = 0; i < 18; i++) {
+      const coreGeo = createRibbonGeometry(9);
+      const cyanGeo = createRibbonGeometry(9);
+      const coreMesh = new THREE.Mesh(coreGeo, this.asgardCoreMat);
+      const cyanMesh = new THREE.Mesh(cyanGeo, this.asgardCyanMat);
+      coreMesh.frustumCulled = false;
+      cyanMesh.frustumCulled = false;
+      this.asgardGroup.add(cyanMesh, coreMesh);
+      this.asgardBranches.push({
+        coreGeo, cyanGeo, coreMesh, cyanMesh,
+        points: [],
+        widthScale: 0.42 + Math.random() * 0.26,
+        timer: Math.random() * 0.055,
+        life: 0.024 + Math.random() * 0.044
+      });
+    }
+
+    // 72 razor-fine directional 3D velocity-streaked electric sparks (ZERO round blurry dots, ZERO (0,0,0) orb!)
+    this.asgardSparkCount = 72;
+    const streakShape = new THREE.Shape();
+    streakShape.moveTo(0, 0.55);
+    streakShape.lineTo(0.065, 0.06);
+    streakShape.lineTo(0, -0.55);
+    streakShape.lineTo(-0.065, -0.06);
+    streakShape.closePath();
+    const streakGeo = new THREE.ShapeGeometry(streakShape, 1);
+    streakGeo.center();
+    this.asgardSparkMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0x9ce8ff).multiplyScalar(2.85),
+      transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardSparkMesh = new THREE.InstancedMesh(streakGeo, this.asgardSparkMat, this.asgardSparkCount);
+    this.asgardSparkMesh.frustumCulled = false;
+    this.asgardGroup.add(this.asgardSparkMesh);
+
+    this.asgardSparkMeta = Array.from({ length: this.asgardSparkCount }, () => ({
+      pos: new THREE.Vector3(0, -999, 0),
+      vel: new THREE.Vector3(0, 0.1, 0),
+      life: Math.random(),
+      speed: 1.4 + Math.random() * 2.1,
+      size: 0.55 + Math.random() * 0.95
+    }));
+    this._asgardDummy = new THREE.Object3D();
+    this._asgardUp = new THREE.Vector3(0, 1, 0);
+    this._asgardDir = new THREE.Vector3();
+    this._asgardZeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.asgardSparkCount; i++) {
+      this.asgardSparkMesh.setMatrixAt(i, this._asgardZeroMat);
+    }
+    this.asgardSparkMesh.instanceMatrix.needsUpdate = true;
+
+    // -----------------------------------------------------------------------
+    // 1C. 5-ACT WAKANDA BIFROST CINEMA DEMO VFX (Hidden at t=0 idle, erupts during Play/Scrub!)
+    //   - Precision Etched Bifrost 9-Realm Floor Rune Seal (saturated cobalt/cyan, zero white dial wash!)
+    //   - Translucent Prismatic-Stream Bifrost Sky Column (crystal-clear hero axe inside!)
+    //   - Aerodynamic Razor Cyclone Plasma Trails (aligned with spinning axe!)
+    //   - 3 Massive Sky-to-Crown Jagged Thunderbolts + 6 Sky Forks (Act 3)
+    //   - Blade-Side (-X) Plasma Cleave Crescent Slash with strict World-Y Floor Clip (ZERO underground clip!)
+    //   - Exact Blade-Impact Starburst Flare + Ground Surge Column + Dual Mach Shockwaves + Progressive Ground Fissure Lightning
+    // -----------------------------------------------------------------------
+    this.asgardDemoGroup = new THREE.Group();
+    this.asgardGroup.add(this.asgardDemoGroup);
+
+    const DEMO_VERT = `
+      varying vec2 vUv;
+      varying vec3 vNormalVS;
+      varying vec3 vViewPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vViewPos = -mv.xyz;
+        vNormalVS = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `;
+
+    // (1) Bifrost 9-Realm Precision Etched Floor Rune Seal (fine electric cobalt/cyan etching, never milky white!)
+    this.asgardSealMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPower: { value: 0 },
+        uIntensity: { value: 1.0 },
+        uImpact: { value: 0 }
+      },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uPower; uniform float uIntensity; uniform float uImpact;
+        varying vec2 vUv;
+        void main() {
+          if (uPower <= 0.01) discard;
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float a = atan(p.y, p.x);
+
+          // Razor-fine etched concentric Asgardian Bifrost rings (no chunky white clock dial!)
+          float ringOuter = exp(-pow((r - 0.88) / 0.010, 2.0));
+          float ringRim2  = exp(-pow((r - 0.82) / 0.007, 2.0)) * 0.65;
+          float ringMid   = exp(-pow((r - 0.60) / 0.008, 2.0)) * 0.82;
+          float ringInner = exp(-pow((r - 0.34) / 0.008, 2.0)) * 0.72;
+
+          // 9-Realm radial Bifrost hairlines + fine rotating runic dashes
+          float spoke = pow(0.5 + 0.5 * cos((a - uTime * 0.30) * 9.0), 48.0) * smoothstep(0.16, 0.24, r) * smoothstep(0.89, 0.84, r);
+          float runeBand = smoothstep(0.64, 0.67, r) * smoothstep(0.80, 0.77, r);
+          float runeTicks = step(0.45, sin((a + uTime * 0.40) * 18.0)) * step(0.28, cos((a - uTime * 0.22) * 27.0));
+          float innerTri = pow(0.5 + 0.5 * cos((a + uTime * 0.50) * 3.0), 30.0) * smoothstep(0.14, 0.34, r) * smoothstep(0.60, 0.40, r);
+
+          // Subtle scorched deep-cobalt sheen only (keeps axe & shockwave 100% dominant!)
+          float swirl = 0.5 + 0.5 * sin(a * 6.0 - r * 12.0 - uTime * 3.8);
+          float discGlow = exp(-pow(r / 0.52, 2.0)) * (0.025 + 0.045 * uImpact) * swirl;
+
+          float lineMask = clamp(ringOuter * 1.05 + ringRim2 + ringMid + ringInner + spoke * 0.80 + runeBand * runeTicks * 0.48 + innerTri * 0.42, 0.0, 1.25);
+          // During heavy impact, dim seal lines slightly so expanding shockwave & fissures own the floor!
+          float impactAtten = mix(1.0, 0.62, clamp(uImpact, 0.0, 1.0));
+          float energy = (lineMask * impactAtten + discGlow) * smoothstep(1.0, 0.90, r);
+
+          // High-saturation electric cobalt -> Bifrost cyan -> whisper prismatic outer border
+          vec3 prism = 0.5 + 0.5 * cos(vec3(0.0, 2.05, 4.15) + a * 2.0 - uTime * 1.6);
+          vec3 deepCobalt   = vec3(0.02, 0.18, 0.95);
+          vec3 electricCyan = vec3(0.06, 0.68, 1.00);
+          vec3 iceEdge      = vec3(0.45, 0.88, 1.00);
+          vec3 col = mix(deepCobalt, electricCyan, clamp(lineMask * 0.78, 0.0, 1.0));
+          col = mix(col, prism * 0.92, clamp((ringOuter + ringRim2) * 0.42, 0.0, 0.55));
+          col = mix(col, iceEdge, clamp(ringOuter * 0.22, 0.0, 0.26));
+
+          float alpha = clamp(energy * uPower * uIntensity * 0.46, 0.0, 0.44);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 0.88, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardSealMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.66, 1.66), this.asgardSealMat);
+    this.asgardSealMesh.rotation.x = -Math.PI / 2;
+    this.asgardSealMesh.frustumCulled = false;
+    this.asgardSealMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardSealMesh);
+
+    // (2) Swirling Prismatic-Stream Bifrost Sky Column (razor helical energy filaments, crystal-clear center!)
+    this.asgardBeamMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uPower; uniform float uIntensity;
+        varying vec2 vUv;
+        varying vec3 vNormalVS;
+        varying vec3 vViewPos;
+        void main() {
+          if (uPower <= 0.01) discard;
+          float ndv = abs(dot(normalize(vNormalVS), normalize(vViewPos)));
+          float edgeRim = pow(1.0 - ndv, 2.6);
+          float yFade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.68, vUv.y);
+
+          // Crisp narrow downward-rushing helical Bifrost energy threads (NO milky frosted glass tube!)
+          float s1 = pow(0.5 + 0.5 * sin(vUv.x * 37.699 + vUv.y * 8.0 + uTime * 10.5), 6.5);
+          float s2 = pow(0.5 + 0.5 * sin(vUv.x * 62.831 - vUv.y * 14.0 + uTime * 15.0), 8.0);
+          float s3 = pow(0.5 + 0.5 * cos(vUv.x * 25.132 + vUv.y * 18.0 + uTime * 7.5), 5.0);
+          float streams = s1 * 0.72 + s2 * 0.62 + s3 * 0.38;
+
+          // Rich Bifrost spectral dispersion along grazing rim + deep electric cyan body
+          vec3 prism = 0.5 + 0.5 * cos(vec3(0.15, 2.15, 4.25) + vUv.x * 12.566 - vUv.y * 2.5 + uTime * 2.4);
+          vec3 deepBlue = vec3(0.03, 0.24, 0.96);
+          vec3 cyanCol  = vec3(0.07, 0.66, 1.00);
+          vec3 col = mix(deepBlue, cyanCol, clamp(streams * 0.85, 0.0, 1.0));
+          col = mix(col, prism * 1.05, clamp(edgeRim * 0.72 + s2 * 0.30, 0.0, 0.82));
+
+          float veil = 0.018 * pow(ndv, 1.5);
+          float alpha = clamp((veil + streams * (0.20 + 0.34 * edgeRim) + edgeRim * 0.26) * yFade * uPower * uIntensity * 0.72, 0.0, 0.36);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 0.92, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    const beamGeo = new THREE.CylinderGeometry(0.34, 0.25, 2.5, 40, 1, true);
+    beamGeo.translate(0, 1.25, 0);
+    this.asgardBeamMesh = new THREE.Mesh(beamGeo, this.asgardBeamMat);
+    this.asgardBeamMesh.frustumCulled = false;
+    this.asgardBeamMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardBeamMesh);
+
+    // (3) Wakanda Boomerang Cyclone Plasma Vortex (sleek razor aerodynamic slipstreams, ZERO blurry white hoops!)
+    this.asgardCycloneMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uPower; uniform float uIntensity;
+        varying vec2 vUv;
+        void main() {
+          if (uPower <= 0.01) discard;
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.26) discard;
+          float a = atan(p.y, p.x);
+
+          // Razor-thin twin boomerang blade-tip ionization arcs + trailing whip ribbons
+          float r1 = exp(-pow((r - 0.84) / 0.016, 2.0));
+          float r2 = exp(-pow((r - 0.68) / 0.022, 2.0));
+          float r3 = exp(-pow((r - 0.50) / 0.018, 2.0));
+          float t1 = pow(0.5 + 0.5 * sin(a * 2.0 - uTime * 22.0 + r * 4.0), 5.5);
+          float t2 = pow(0.5 + 0.5 * sin(a * 2.0 - uTime * 22.0 + 1.8 - r * 5.0), 4.5);
+          float t3 = pow(0.5 + 0.5 * sin(a * 3.0 - uTime * 28.0 - r * 6.0), 6.0);
+
+          float energy = (r1 * (0.20 + 1.15 * t1) + r2 * t2 * 0.72 + r3 * t3 * 0.50) * smoothstep(1.0, 0.91, r);
+          vec3 deepBlue = vec3(0.03, 0.26, 0.98);
+          vec3 cyanCol  = vec3(0.10, 0.74, 1.00);
+          vec3 iceEdge  = vec3(0.65, 0.94, 1.00);
+          vec3 col = mix(deepBlue, cyanCol, clamp(energy * 0.85, 0.0, 1.0));
+          col = mix(col, iceEdge, clamp(r1 * t1 * 0.55, 0.0, 0.65));
+
+          float alpha = clamp(energy * uPower * uIntensity * 0.58, 0.0, 0.52);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 0.98, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardCycloneMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.44, 1.44), this.asgardCycloneMat);
+    this.asgardCycloneMesh.rotation.x = -Math.PI / 2;
+    this.asgardCycloneMesh.frustumCulled = false;
+    this.asgardCycloneMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardCycloneMesh);
+
+    // (4) Blade-Side (-X) High-Voltage Plasma Axe-Cleave Arc (Act 4 downward snap cleave!)
+    //   - Fixed 180° bug: uses atan(p.y, -p.x) so the crescent strictly hugs the LEFT (-X) Uru Axe Blade!
+    //   - World-space floor clip (vWorldPos.y >= 0.008) makes underground plane clipping mathematically IMPOSSIBLE!
+    //   - Sleek multi-filament plasma blade-trail (zero blotchy grey cloud fog!)
+    this.asgardSlashMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uSweep: { value: 0.5 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uPower; uniform float uSweep; uniform float uIntensity;
+        varying vec2 vUv;
+        varying vec3 vWorldPos;
+        void main() {
+          if (uPower <= 0.01) discard;
+          // Hard world-space floor cut: NEVER protrude beneath Y=0 floor grid!
+          if (vWorldPos.y < 0.006) discard;
+          float floorFade = smoothstep(0.006, 0.065, vWorldPos.y);
+
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.36) discard;
+
+          // Center angle on -X (the Uru axe blade side!): ang = +1.42 (high overhead) -> -0.58 (ground impact)
+          float ang = atan(p.y, -p.x);
+          if (ang > 1.52 || ang < -0.70) discard;
+          float arcU = clamp((1.42 - ang) / 2.00, 0.0, 1.0);
+          float arcEnds = smoothstep(1.52, 1.32, ang) * smoothstep(-0.70, -0.46, ang);
+
+          // Fast directional leading blade head + crisp tapering slipstream wake
+          float headDist = arcU - uSweep;
+          float leadingHead = exp(-pow(headDist / 0.14, 2.0));
+          float wakeMask = smoothstep(uSweep - 0.56, uSweep - 0.02, arcU) * smoothstep(uSweep + 0.09, uSweep - 0.01, arcU);
+          float sweepEnv = max(leadingHead, wakeMask * 0.78);
+
+          // High-voltage jagged plasma jitter along the razor cutting edge
+          float zig = 0.012 * sin(arcU * 42.0 - uTime * 36.0) + 0.007 * cos(arcU * 78.0 + uTime * 28.0);
+          float rOuter = 0.87 + zig * (0.45 + 0.55 * leadingHead);
+          float razorEdge = exp(-pow((r - rOuter) / 0.014, 2.0));
+          float plasmaRib1 = exp(-pow((r - (0.78 + zig * 1.1)) / 0.018, 2.0)) * (0.35 + 0.65 * pow(0.5 + 0.5 * sin(arcU * 26.0 - uTime * 30.0), 2.5));
+          float plasmaRib2 = exp(-pow((r - (0.68 - zig * 0.9)) / 0.024, 2.0)) * (0.25 + 0.75 * pow(0.5 + 0.5 * cos(arcU * 34.0 - uTime * 24.0), 3.0));
+          float tightSheath = exp(-pow((r - 0.81) / 0.075, 2.0)) * 0.22 * leadingHead;
+
+          float energy = (razorEdge * 1.35 + plasmaRib1 * 0.72 + plasmaRib2 * 0.44 + tightSheath) * arcEnds * sweepEnv * floorFade;
+          vec3 deepCobalt = vec3(0.03, 0.28, 1.00);
+          vec3 elecCyan   = vec3(0.08, 0.76, 1.00);
+          vec3 iceBlade   = vec3(0.76, 0.96, 1.00);
+          vec3 col = mix(deepCobalt, elecCyan, clamp(plasmaRib1 * 0.8 + razorEdge * 0.5, 0.0, 1.0));
+          col = mix(col, iceBlade, clamp(razorEdge * 0.86 * (0.55 + 0.45 * leadingHead), 0.0, 0.92));
+
+          float alpha = clamp(energy * uPower * uIntensity * 0.74, 0.0, 0.76);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 1.14, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardSlashMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.30, 1.30), this.asgardSlashMat);
+    this.asgardSlashMesh.frustumCulled = false;
+    this.asgardSlashMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardSlashMesh);
+
+    // (4B) Ground-Plant Impact Starburst Flare & Instant Surge Plume (triggers at exact blade contact!)
+    this.asgardImpactFlareMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uFlash: { value: 0 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uFlash; uniform float uIntensity;
+        varying vec2 vUv;
+        void main() {
+          if (uFlash <= 0.01) discard;
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float a = atan(p.y, p.x);
+
+          // Crisp radial plasma rays + compact diamond impact core (never a giant white fog blob!)
+          float rays1 = pow(0.5 + 0.5 * cos(a * 12.0 + uTime * 9.0), 7.0);
+          float rays2 = pow(0.5 + 0.5 * sin(a * 20.0 - uTime * 14.0), 9.0);
+          float core  = exp(-pow(r / 0.16, 2.0));
+          float ring  = exp(-pow((r - 0.24 - (1.0 - uFlash) * 0.22) / 0.032, 2.0)) * 0.85;
+          float spikes = (rays1 * 0.72 + rays2 * 0.48) * exp(-pow(r / 0.56, 1.6)) * smoothstep(0.05, 0.16, r);
+
+          float energy = (core * 1.15 + ring + spikes) * smoothstep(1.0, 0.82, r);
+          vec3 col = mix(vec3(0.04, 0.42, 1.0), vec3(0.14, 0.82, 1.0), clamp(energy * 0.85, 0.0, 1.0));
+          col = mix(col, vec3(0.84, 0.98, 1.0), clamp(core * 0.85 + ring * 0.35, 0.0, 0.92));
+
+          float alpha = clamp(energy * uFlash * uIntensity * 0.84, 0.0, 0.82);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 1.22, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardImpactFlareMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), this.asgardImpactFlareMat);
+    this.asgardImpactFlareMesh.rotation.x = -Math.PI / 2;
+    this.asgardImpactFlareMesh.frustumCulled = false;
+    this.asgardImpactFlareMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardImpactFlareMesh);
+
+    // Low-profile jagged ground-burst plasma shock skirt (uneven organic flame tongues, ZERO flat top edge or obscuring tube!)
+    this.asgardImpactPillarMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uFlash: { value: 0 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uFlash; uniform float uIntensity;
+        varying vec2 vUv;
+        varying vec3 vNormalVS;
+        varying vec3 vViewPos;
+        void main() {
+          if (uFlash <= 0.01) discard;
+          float ndv = abs(dot(normalize(vNormalVS), normalize(vViewPos)));
+          float rim = pow(1.0 - ndv, 2.4);
+          // Organic jagged top silhouette: varying spike reach per azimuth so top NEVER looks cut straight!
+          float ang = vUv.x * 6.2831853;
+          float reach = 0.42 + 0.28 * sin(ang * 7.0 + uTime * 8.0) + 0.18 * cos(ang * 13.0 - uTime * 11.0);
+          float yNorm = vUv.y / max(0.22, reach);
+          if (yNorm > 1.0) discard;
+          float yEnv = smoothstep(0.0, 0.10, vUv.y) * pow(max(0.0, 1.0 - yNorm), 2.35);
+          float streaks = pow(0.5 + 0.5 * sin(ang * 11.0 - vUv.y * 10.0 - uTime * 26.0), 4.5)
+                        + pow(0.5 + 0.5 * cos(ang * 17.0 + vUv.y * 14.0 - uTime * 19.0), 5.0) * 0.65;
+          float energy = (streaks * 0.78 + rim * 0.35) * yEnv;
+          vec3 col = mix(vec3(0.03, 0.30, 1.00), vec3(0.16, 0.84, 1.00), clamp(streaks * 0.75, 0.0, 1.0));
+          col = mix(col, vec3(0.74, 0.96, 1.00), clamp(streaks * (1.0 - vUv.y) * 0.55, 0.0, 0.65));
+          float alpha = clamp(energy * uFlash * uIntensity * 0.64, 0.0, 0.54);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 1.08, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    const impPillarGeo = new THREE.CylinderGeometry(0.32, 0.09, 0.44, 36, 1, true);
+    impPillarGeo.translate(0, 0.22, 0);
+    this.asgardImpactPillarMesh = new THREE.Mesh(impPillarGeo, this.asgardImpactPillarMat);
+    this.asgardImpactPillarMesh.frustumCulled = false;
+    this.asgardImpactPillarMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardImpactPillarMesh);
+
+    // (5) Dual-Stage Expanding Ground Electric Shockwave Ring (Act 4 impact!)
+    this.asgardShockMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uShock: { value: 0 }, uPower: { value: 0 }, uIntensity: { value: 1.0 } },
+      vertexShader: DEMO_VERT,
+      fragmentShader: `
+        uniform float uTime; uniform float uShock; uniform float uPower; uniform float uIntensity;
+        varying vec2 vUv;
+        void main() {
+          if (uPower <= 0.01) discard;
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float a = atan(p.y, p.x);
+
+          // Explosive fast-out, drag-decelerating shockwave physics (pow 0.52)
+          float waveR = mix(0.06, 0.94, pow(uShock, 0.52));
+          float echoR = mix(0.03, 0.64, pow(uShock, 0.68));
+          float jitter = 0.012 * sin(a * 18.0 + uTime * 26.0) + 0.007 * cos(a * 31.0 - uTime * 21.0);
+
+          // Razor leading plasma crest + directional inward plasma streaks + crisp secondary Mach ring (zero mesh wave dots!)
+          float dWave = r - (waveR + jitter);
+          float crest = exp(-pow(dWave / 0.016, 2.0));
+          float radialWash = 0.55 + 0.45 * pow(0.5 + 0.5 * sin(a * 16.0 + uTime * 6.0), 3.0);
+          float wake  = smoothstep(waveR - 0.16, waveR, r) * smoothstep(waveR + 0.02, waveR - 0.004, r) * 0.24 * radialWash;
+          float echo  = exp(-pow((r - echoR - jitter * 0.60) / 0.012, 2.0)) * 0.52;
+          float radialFil = pow(0.5 + 0.5 * sin(a * 10.0 + sin(r * 8.0) * 0.8), 18.0) * smoothstep(0.05, 0.14, r) * smoothstep(waveR + 0.02, waveR - 0.08, r) * 0.34;
+
+          float fadeOut = (1.0 - smoothstep(0.56, 1.0, uShock)) * smoothstep(1.0, 0.90, r);
+          float energy = (crest * 1.32 + wake + echo + radialFil) * fadeOut;
+
+          vec3 deepCobalt = vec3(0.02, 0.24, 1.00);
+          vec3 elecCyan   = vec3(0.07, 0.72, 1.00);
+          vec3 iceCrest   = vec3(0.76, 0.96, 1.00);
+          vec3 col = mix(deepCobalt, elecCyan, clamp(wake * 1.5 + echo * 0.9 + radialFil, 0.0, 1.0));
+          col = mix(col, iceCrest, clamp(crest * 0.84, 0.0, 0.90));
+
+          float alpha = clamp(energy * uPower * uIntensity * 0.70, 0.0, 0.64);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(col * 1.12, alpha);
+        }
+      `,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+    });
+    this.asgardShockMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 2.35), this.asgardShockMat);
+    this.asgardShockMesh.rotation.x = -Math.PI / 2;
+    this.asgardShockMesh.frustumCulled = false;
+    this.asgardShockMesh.visible = false;
+    this.asgardDemoGroup.add(this.asgardShockMesh);
+
+    // (6) 3 Massive Sky-to-Crown Jagged Thunderbolts (Act 3) + 6 Sky Forks
+    //     + 2 Instant Impact Counter-Surge Bolts (Act 4 contact)
+    //     + 10 Progressive Ground Fissure Lightning Veins + 6 Fissure Branches (Act 4 impact!)
+    this.asgardSkyBolts = [];
+    for (let i = 0; i < 3; i++) {
+      this.asgardSkyBolts.push(makeTriBolt(33, 1.48 - i * 0.22, 0.030, 0.062));
+    }
+    this.asgardSkyForks = [];
+    for (let i = 0; i < 6; i++) {
+      const coreGeo = createRibbonGeometry(9);
+      const cyanGeo = createRibbonGeometry(9);
+      const coreMesh = new THREE.Mesh(coreGeo, this.asgardCoreMat);
+      const cyanMesh = new THREE.Mesh(cyanGeo, this.asgardCyanMat);
+      coreMesh.frustumCulled = false;
+      cyanMesh.frustumCulled = false;
+      coreMesh.visible = cyanMesh.visible = false;
+      this.asgardDemoGroup.add(cyanMesh, coreMesh);
+      this.asgardSkyForks.push({ coreGeo, cyanGeo, coreMesh, cyanMesh, points: [], timer: 999, life: 0.04 });
+    }
+    this.asgardImpactBolts = [];
+    for (let i = 0; i < 2; i++) {
+      this.asgardImpactBolts.push(makeTriBolt(33, 1.65 - i * 0.35, 0.024, 0.048));
+    }
+    // 10 deterministic asymmetric ground lightning fissure trunks + 6 secondary forks that tear outward smoothly!
+    this.asgardGroundCracks = [];
+    this._asgardCrackSeedPos = new THREE.Vector3(999, 999, 999);
+    for (let i = 0; i < 10; i++) {
+      const coreGeo = createRibbonGeometry(13);
+      const cyanGeo = createRibbonGeometry(13);
+      const indigoGeo = createRibbonGeometry(13);
+      const coreMesh = new THREE.Mesh(coreGeo, this.asgardCoreMat);
+      const cyanMesh = new THREE.Mesh(cyanGeo, this.asgardCyanMat);
+      const indigoMesh = new THREE.Mesh(indigoGeo, this.asgardIndigoMat);
+      coreMesh.frustumCulled = false;
+      cyanMesh.frustumCulled = false;
+      indigoMesh.frustumCulled = false;
+      coreMesh.visible = cyanMesh.visible = indigoMesh.visible = false;
+      this.asgardDemoGroup.add(indigoMesh, cyanMesh, coreMesh);
+      this.asgardGroundCracks.push({
+        coreGeo, cyanGeo, indigoGeo, coreMesh, cyanMesh, indigoMesh,
+        fullPoints: [],
+        lengthFactor: 0.68 + (i % 3) * 0.16 + ((i * 7) % 5) * 0.035,
+        angleOffset: ((i * 1.6180339) % 1.0 - 0.5) * 0.24
+      });
+    }
+    this.asgardGroundBranches = [];
+    for (let i = 0; i < 6; i++) {
+      const coreGeo = createRibbonGeometry(9);
+      const cyanGeo = createRibbonGeometry(9);
+      const coreMesh = new THREE.Mesh(coreGeo, this.asgardCoreMat);
+      const cyanMesh = new THREE.Mesh(cyanGeo, this.asgardCyanMat);
+      coreMesh.frustumCulled = false;
+      cyanMesh.frustumCulled = false;
+      coreMesh.visible = cyanMesh.visible = false;
+      this.asgardDemoGroup.add(cyanMesh, coreMesh);
+      this.asgardGroundBranches.push({ coreGeo, cyanGeo, coreMesh, cyanMesh, fullPoints: [], parentIdx: i });
+    }
   }
 
   // ===== 2. MODAO QIANREN: Arc-Synced Micro Violet Starlight Sparks & Subtle Shadow Qi Motes =====
@@ -956,7 +1554,8 @@ export class WeaponEnergyFX {
   // ---------------------------------------------------------------------------
   applyPreset(key) {
     this.presetKey = FX_PRESETS[key] ? key : 'thor';
-    this.thorGroup.visible    = (this.presetKey === 'thor' || this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker');
+    this.thorGroup.visible    = (this.presetKey === 'thor');
+    this.asgardGroup.visible  = (this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker');
     this.modaoGroup.visible   = (this.presetKey === 'modao');
     this.dragonGroup.visible  = (this.presetKey === 'dragon');
     this.luciaGroup.visible   = (this.presetKey === 'lucia');
@@ -970,6 +1569,10 @@ export class WeaponEnergyFX {
     const k = this.intensity;
     this.thorGlowMat.opacity = THREE.MathUtils.clamp(0.24 * k + 0.08, 0.08, 0.55);
     this.thorCoreMat.opacity = THREE.MathUtils.clamp(0.74 * k + 0.16, 0.2, 0.96);
+    this.asgardCoreMat.opacity = THREE.MathUtils.clamp(0.84 * k + 0.14, 0.25, 0.98);
+    this.asgardCyanMat.opacity = THREE.MathUtils.clamp(0.42 * k + 0.14, 0.14, 0.72);
+    this.asgardIndigoMat.opacity = THREE.MathUtils.clamp(0.18 * k + 0.06, 0.06, 0.36);
+    this.asgardSparkMat.opacity = THREE.MathUtils.clamp(0.72 * k + 0.18, 0.2, 0.96);
     this.modaoSparkMat.opacity = THREE.MathUtils.clamp(0.56 * k + 0.20, 0.15, 0.92);
     this.modaoMistMat.opacity = THREE.MathUtils.clamp(0.14 * k + 0.06, 0.04, 0.30);
     this.flameOuterMat.opacity = THREE.MathUtils.clamp(0.58 * k + 0.18, 0.15, 0.95);
@@ -1006,6 +1609,10 @@ export class WeaponEnergyFX {
     }
   }
 
+  setStormState(st) {
+    this.stormState = st || null;
+  }
+
   setLuciaState(st) {
     this.luciaState = st || null;
   }
@@ -1016,10 +1623,25 @@ export class WeaponEnergyFX {
     if (this.enabled) this._accum = 999;
   }
 
-  bindModel(parts, modelCenter, modelRadius, autoPresetKey) {
+  bindModel(parts, modelCenter, modelRadius, autoPresetKey, vfxSockets = null) {
     this.parts = parts || [];
+    this.vfxSockets = vfxSockets || {};
     this.modelCenter.copy(modelCenter);
     this.modelRadius = Math.max(0.02, modelRadius);
+    this._thorSparksSeeded = false;
+    this._asgardSparksSeeded = false;
+    // Scatter thor sparks around modelCenter immediately so ZERO particles ever pile up at (0,0,0)!
+    const arr = this.thorSparkGeo.attributes.position.array;
+    for (let i = 0; i < this.thorSparkCount; i++) {
+      arr[i * 3 + 0] = modelCenter.x + (Math.random() - 0.5) * this.modelRadius * 0.22;
+      arr[i * 3 + 1] = modelCenter.y + (Math.random() - 0.5) * this.modelRadius * 0.22;
+      arr[i * 3 + 2] = modelCenter.z + (Math.random() - 0.5) * this.modelRadius * 0.22;
+    }
+    this.thorSparkGeo.attributes.position.needsUpdate = true;
+    for (const b of this.asgardBolts) b.timer = 999;
+    for (const c of this.asgardCrawlArcs) c.timer = 999;
+    for (const br of this.asgardBranches) br.timer = 999;
+
     this.thorSparkMat.size = Math.max(0.0025, this.modelRadius * 0.018);
     this.modaoSparkMat.size = Math.max(0.0035, this.modelRadius * 0.022);
     this.modaoMistMat.size = Math.max(0.014, this.modelRadius * 0.072);
@@ -1097,6 +1719,13 @@ export class WeaponEnergyFX {
     return localDir.clone().applyQuaternion(q).normalize();
   }
 
+  _getVfxSocketPos(name) {
+    const node = this.vfxSockets && this.vfxSockets[name];
+    if (!node) return null;
+    node.updateMatrixWorld(true);
+    return new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);
+  }
+
   // ---------------------------------------------------------------------------
   // Per-Frame Update Dispatch
   // ---------------------------------------------------------------------------
@@ -1104,7 +1733,9 @@ export class WeaponEnergyFX {
     if (!this.enabled || !this.parts.length) return;
     this._time += dt;
 
-    if (this.presetKey === 'thor' || this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker') {
+    if (this.presetKey === 'mjolnir' || this.presetKey === 'stormbreaker') {
+      this._updateAsgardStorm(dt, camera);
+    } else if (this.presetKey === 'thor') {
       this._updateThor(dt, camera);
     } else if (this.presetKey === 'modao') this._updateModao(dt);
     else if (this.presetKey === 'dragon') this._updateDragon(dt);
@@ -1112,6 +1743,625 @@ export class WeaponEnergyFX {
     else if (this.presetKey === 'optic') this._updateOptic(dt);
     else if (this.presetKey === 'tangdao') this._updateTangdao(dt);
     else if (this.presetKey === 'chiron') this._updateChiron(dt);
+  }
+
+  _buildAsgardAnchors() {
+    const pairs = [];
+    const crawls = [];
+
+    if (this.presetKey === 'mjolnir') {
+      const crown = this._getVfxSocketPos('SOCKET_Top_Crown') || this._getVfxSocketPos('SOCKET_VFX_TRAIL_01') || this._findPartLocalPoint(['top_crown', 'head_body'], [-0.52, 0.0, 0.0]);
+      const headUpF = this._findPartLocalPoint(['head_body'], [0.0, 0.48, 0.48]);
+      const headDnF = this._findPartLocalPoint(['head_body'], [0.0, -0.48, 0.48]);
+      const headUpB = this._findPartLocalPoint(['head_body'], [0.0, 0.48, -0.48]);
+      const headDnB = this._findPartLocalPoint(['head_body'], [0.0, -0.48, -0.48]);
+      const neck = this._getVfxSocketPos('SOCKET_Head_Center') || this._getVfxSocketPos('SOCKET_VFX_CORE') || this._findPartLocalPoint(['neck_collar', 'head_body'], [0.46, 0.0, 0.35]);
+      const rings = this._findPartLocalPoint(['handle_rings', 'leather_grip'], [0.0, 0.0, 0.52]);
+      const pommel = this._getVfxSocketPos('SOCKET_Pommel_Pin') || this._getVfxSocketPos('SOCKET_VFX_TIP') || this._findPartLocalPoint(['pommel_cap'], [0.15, 0.0, 0.42]);
+
+      const dF = this._findPartWorldDir(['head_body'], new THREE.Vector3(0, 0.3, 1));
+      const dB = this._findPartWorldDir(['head_body'], new THREE.Vector3(0, 0.3, -1));
+      const dU = this._findPartWorldDir(['head_body'], new THREE.Vector3(-0.3, 1, 0.3));
+      const dD = this._findPartWorldDir(['head_body'], new THREE.Vector3(0.2, -1, 0.4));
+
+      if (crown && headUpF) pairs.push([crown, headUpF, dU, 0.14]);
+      if (headUpF && headDnF) pairs.push([headUpF, headDnF, dF, 0.14]);
+      if (crown && headDnB) pairs.push([crown, headDnB, dB, 0.14]);
+      if (headUpB && headDnB) pairs.push([headUpB, headDnB, dB, 0.13]);
+      if (headUpB && neck) pairs.push([headUpB, neck, dB, 0.14]);
+      if (headUpF && rings) pairs.push([headUpF, rings, dF, 0.15]);
+      if (neck && pommel) pairs.push([neck, pommel, dD, 0.15]);
+      if (crown) pairs.push([crown, crown.clone().addScaledVector(dU, this.modelRadius * 0.24), dU, 0.20]);
+
+      if (headUpF && headUpB) crawls.push([headUpF, headUpB, dU]);
+      if (headDnF && headDnB) crawls.push([headDnF, headDnB, dD]);
+      if (headUpF && neck) crawls.push([headUpF, neck, dF]);
+      if (headDnB && rings) crawls.push([headDnB, rings, dB]);
+      return { pairs, crawls };
+    }
+
+    // STORMBREAKER: Prefer exact GLB `SOCKET_VFX_*` anchors (100% synced with Blender V4!), fallback to live bbox
+    const pCore = this._getVfxSocketPos('SOCKET_VFX_CORE') || this._findPartLocalPoint(['center_bridge'], [0.0, 0.0, 0.0]);
+    const pTip = this._getVfxSocketPos('SOCKET_VFX_TIP') || this._findPartLocalPoint(['axe_blade'], [0.0, -0.48, 0.0]);
+    const pCrown = this._getVfxSocketPos('SOCKET_VFX_TRAIL_01') || this._findPartLocalPoint(['hammer_poll'], [0.0, 0.48, 0.0]);
+    const pFront = this._getVfxSocketPos('SOCKET_VFX_TRAIL_02') || this._findPartLocalPoint(['axe_blade'], [-0.47, -0.06, 0.0]);
+    const pRear = this._getVfxSocketPos('SOCKET_VFX_TRAIL_03') || this._findPartLocalPoint(['axe_blade'], [0.47, -0.05, 0.0]);
+    const pPollF = this._getVfxSocketPos('SOCKET_VFX_POLL_F') || this._findPartLocalPoint(['hammer_poll'], [-0.36, 0.34, 0.40]);
+    const pPollR = this._getVfxSocketPos('SOCKET_VFX_POLL_R') || this._findPartLocalPoint(['hammer_poll'], [0.36, 0.34, -0.40]);
+    const pGrootMid = this._getVfxSocketPos('SOCKET_VFX_GROOT_MID') || this._findPartLocalPoint(['groot_main_trunk', 'groot_handle', 'groot_shaft'], [0.05, 0.08, 0.35]);
+    const pGrootTail = this._getVfxSocketPos('SOCKET_VFX_GROOT_TAIL') || this._findPartLocalPoint(['groot_main_trunk', 'groot_handle', 'groot_roottail'], [0.46, 0.04, 0.0]);
+
+    const dZpos = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(0, 0.15, 1));
+    const dZneg = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(0, 0.15, -1));
+    const dUpF = this._findPartWorldDir(['hammer_poll'], new THREE.Vector3(-0.55, 0.72, 0.42));
+    const dUpR = this._findPartWorldDir(['hammer_poll'], new THREE.Vector3(0.55, 0.75, -0.35));
+    const dDnF = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(-0.45, -0.78, 0.42));
+    const dDnR = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(0.45, -0.75, -0.35));
+    const dOutL = this._findPartWorldDir(['axe_blade'], new THREE.Vector3(-0.85, -0.40, 0.30));
+
+    // 11 dramatic MCU primary arcs + atmospheric whips off crown & crescent horn!
+    if (pPollF && pFront) pairs.push([pPollF, pFront, dUpF, 0.16]);
+    if (pFront && pTip) pairs.push([pFront, pTip, dDnF, 0.13]);
+    if (pTip && pRear) pairs.push([pTip, pRear, dDnR, 0.13]);
+    if (pCrown && pCore) pairs.push([pCrown, pCore, dZpos, 0.15]);
+    if (pCore && pRear) pairs.push([pCore, pRear, dZpos, 0.15]);
+    if (pPollR && pCore) pairs.push([pPollR, pCore, dZneg, 0.15]);
+    if (pRear && pGrootMid) pairs.push([pRear, pGrootMid, dZpos, 0.16]);
+    if (pCore && pGrootMid) pairs.push([pCore, pGrootMid, dZneg, 0.15]);
+    if (pGrootMid && pGrootTail) pairs.push([pGrootMid, pGrootTail, dZpos, 0.17]);
+    // High-energy atmospheric Bifrost whips snapping off hammer crown & front blade horn!
+    if (pCrown) pairs.push([pCrown, pCrown.clone().addScaledVector(dUpF, this.modelRadius * 0.24), dUpF, 0.22]);
+    if (pFront) pairs.push([pFront, pFront.clone().addScaledVector(dOutL, this.modelRadius * 0.22), dOutL, 0.22]);
+
+    // 10 tight contour-crawling micro-arcs directly along Uru runes, spine flute, bevel & Groot vines!
+    if (pCrown && pPollF) crawls.push([pCrown, pPollF, dZpos]);
+    if (pCrown && pPollR) crawls.push([pCrown, pPollR, dZneg]);
+    if (pPollF && pCore) crawls.push([pPollF, pCore, dZpos]);
+    if (pCore && pTip) crawls.push([pCore, pTip, dZpos]);
+    if (pCore && pTip) crawls.push([pCore, pTip, dZneg]);
+    if (pFront && pTip) crawls.push([pFront, pTip, dZpos]);
+    if (pTip && pRear) crawls.push([pTip, pRear, dZneg]);
+    if (pFront && pCore) crawls.push([pFront, pCore, dZpos]);
+    if (pCore && pGrootMid) crawls.push([pCore, pGrootMid, dZpos]);
+    if (pGrootMid && pGrootTail) crawls.push([pGrootMid, pGrootTail, dZneg]);
+
+    return { pairs, crawls };
+  }
+
+  _updateAsgardStorm(dt, camera) {
+    // Periodic high-voltage Bifrost surge pulse (~every 1.9s)
+    const surgePhase = (this._time % 1.92) / 1.92;
+    const autoSurge = surgePhase < 0.13 ? Math.sin((surgePhase / 0.13) * Math.PI) : 0;
+    const flicker = 0.82 + 0.18 * Math.sin(this._time * 37.0) * Math.cos(this._time * 23.0);
+    const surge = Math.max(autoSurge, this.animBoost * 0.9);
+    this.asgardSurge = surge;
+
+    const k = this.intensity;
+    this.asgardCoreMat.opacity = THREE.MathUtils.clamp((0.84 * k + 0.14 + surge * 0.22) * flicker, 0.25, 1.0);
+    this.asgardCyanMat.opacity = THREE.MathUtils.clamp((0.40 * k + 0.14 + surge * 0.28) * flicker, 0.12, 0.82);
+    this.asgardIndigoMat.opacity = THREE.MathUtils.clamp((0.18 * k + 0.06 + surge * 0.18) * flicker, 0.06, 0.44);
+
+    const { pairs, crawls } = this._buildAsgardAnchors();
+    const jitterPos = this.modelRadius * 0.015;
+    const timeScale = this._reducedMotion ? 0.15 : 1.0;
+
+    // 1. Update primary hero bolts with asynchronous staggered lifetimes
+    for (let i = 0; i < this.asgardBolts.length; i++) {
+      const b = this.asgardBolts[i];
+      b.timer += dt * timeScale;
+      if (i >= pairs.length) {
+        b.coreMesh.visible = b.cyanMesh.visible = b.indigoMesh.visible = false;
+        continue;
+      }
+      if (b.timer >= b.life || b.points.length < 2) {
+        b.timer = 0;
+        b.life = (b.lifeMin + Math.random() * (b.lifeMax - b.lifeMin)) * (surge > 0.35 ? 0.68 : 1.0);
+        const [pA, pB, arch, jit] = pairs[i];
+        // Atmospheric corona whips (indices >= 9) snap intermittently and strongly during surges!
+        const isWhip = i >= 9;
+        const showWhip = !isWhip || (Math.random() < (0.42 + surge * 0.52));
+        if (!showWhip) {
+          b.visible = false;
+          b.coreMesh.visible = b.cyanMesh.visible = b.indigoMesh.visible = false;
+          continue;
+        }
+        b.visible = true;
+        const s = pA.clone().add(new THREE.Vector3((Math.random() - 0.5) * jitterPos, (Math.random() - 0.5) * jitterPos, (Math.random() - 0.5) * jitterPos));
+        const e = pB.clone().add(new THREE.Vector3((Math.random() - 0.5) * jitterPos, (Math.random() - 0.5) * jitterPos, (Math.random() - 0.5) * jitterPos));
+        b.points = buildLightningPath(s, e, 16, jit * (0.85 + 0.32 * k), arch, isWhip ? 0.14 : 0.10);
+        b.coreMesh.visible = b.cyanMesh.visible = b.indigoMesh.visible = true;
+      }
+    }
+
+    // 2. Update tight contour-crawling surface micro-arcs
+    for (let i = 0; i < this.asgardCrawlArcs.length; i++) {
+      const c = this.asgardCrawlArcs[i];
+      c.timer += dt * timeScale;
+      if (i >= crawls.length) {
+        c.coreMesh.visible = c.cyanMesh.visible = c.indigoMesh.visible = false;
+        continue;
+      }
+      if (c.timer >= c.life || c.points.length < 2) {
+        c.timer = 0;
+        c.life = c.lifeMin + Math.random() * (c.lifeMax - c.lifeMin);
+        const [pA, pB, arch] = crawls[i];
+        const s = pA.clone().addScaledVector(arch, this.modelRadius * 0.008);
+        const e = pB.clone().addScaledVector(arch, this.modelRadius * 0.008);
+        c.points = buildLightningPath(s, e, 12, 0.085, arch, 0.032);
+        const on = Math.random() < (0.72 + surge * 0.25);
+        c.coreMesh.visible = c.cyanMesh.visible = c.indigoMesh.visible = on;
+      }
+    }
+
+    // 3. Update multi-order jagged fork branches snapping off active primary elbows
+    const activeBolts = this.asgardBolts.filter((b) => b.coreMesh.visible && b.points.length > 6);
+    for (let i = 0; i < this.asgardBranches.length; i++) {
+      const br = this.asgardBranches[i];
+      br.timer += dt * timeScale;
+      if (br.timer >= br.life || br.points.length < 2) {
+        br.timer = 0;
+        br.life = 0.022 + Math.random() * 0.044;
+        const parent = activeBolts.length ? activeBolts[i % activeBolts.length] : null;
+        if (parent && Math.random() < (0.64 + surge * 0.30)) {
+          const idx = 2 + Math.floor(Math.random() * (parent.points.length - 5));
+          const origin = parent.points[idx].clone();
+          const len = this.modelRadius * (0.065 + Math.random() * (0.115 + surge * 0.075));
+          const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.38) * 0.85, Math.random() - 0.5).normalize();
+          br.points = buildLightningPath(origin, origin.clone().addScaledVector(dir, len), 8, 0.21, null, 0.0);
+          br.coreMesh.visible = br.cyanMesh.visible = true;
+        } else {
+          br.coreMesh.visible = br.cyanMesh.visible = false;
+        }
+      }
+    }
+
+    // 4. Rebuild camera-billboarded 3-tier ribbons every frame (refined sleek core so V5 Uru reliefs & Groot vines stay razor-clear!)
+    const baseW = Math.max(0.00028, this.modelRadius * 0.00126) * (0.74 + 0.30 * k + 0.36 * surge);
+    for (const b of this.asgardBolts) {
+      if (!b.coreMesh.visible || b.points.length < 2) continue;
+      const w = baseW * b.widthScale;
+      updateRibbonGeometry(b.coreGeo, b.points, camera.position, w);
+      updateRibbonGeometry(b.cyanGeo, b.points, camera.position, w * 2.85);
+      updateRibbonGeometry(b.indigoGeo, b.points, camera.position, w * 6.5);
+    }
+    for (const c of this.asgardCrawlArcs) {
+      if (!c.coreMesh.visible || c.points.length < 2) continue;
+      const w = baseW * c.widthScale;
+      updateRibbonGeometry(c.coreGeo, c.points, camera.position, w);
+      updateRibbonGeometry(c.cyanGeo, c.points, camera.position, w * 2.6);
+      updateRibbonGeometry(c.indigoGeo, c.points, camera.position, w * 5.6);
+    }
+    for (const br of this.asgardBranches) {
+      if (!br.coreMesh.visible || br.points.length < 2) continue;
+      const w = baseW * br.widthScale;
+      updateRibbonGeometry(br.coreGeo, br.points, camera.position, w);
+      updateRibbonGeometry(br.cyanGeo, br.points, camera.position, w * 2.7);
+    }
+
+    // 5. Update directional 3D velocity-streaked micro-sparks (with parabolic fountain spray on Act 4 ground impact!)
+    const st = this.stormState;
+    const isImpactSpray = Boolean(st && (st.impactPower || 0) > 0.14);
+    const pTipLive = this.presetKey === 'mjolnir'
+      ? (this._getVfxSocketPos('SOCKET_Strike_Front') || this._getVfxSocketPos('SOCKET_Head_Center') || this._findPartLocalPoint(['head_body'], [0, -0.48, 0]) || this.modelCenter)
+      : (this._getVfxSocketPos('SOCKET_VFX_TIP') || this._getVfxSocketPos('SOCKET_VFX_CORE') || this.modelCenter);
+    const pFrontLive = this.presetKey === 'mjolnir'
+      ? (this._getVfxSocketPos('SOCKET_Top_Crown') || pTipLive)
+      : (this._getVfxSocketPos('SOCKET_VFX_TRAIL_02') || pTipLive);
+    const impactOrigX = this.presetKey === 'stormbreaker'
+      ? (pTipLive.x * 0.70 + pFrontLive.x * 0.30)
+      : (pTipLive.x * 0.78 + pFrontLive.x * 0.22);
+    const impactOrigZ = this.presetKey === 'stormbreaker'
+      ? (pTipLive.z * 0.70 + pFrontLive.z * 0.30)
+      : (pTipLive.z * 0.78 + pFrontLive.z * 0.22);
+
+    const spawnSources = activeBolts.length ? activeBolts : this.asgardCrawlArcs;
+    const sparkLenBase = this.modelRadius * (0.017 + surge * 0.011 + (isImpactSpray ? 0.010 : 0));
+    const sparkWidBase = this.modelRadius * 0.0023;
+    for (let i = 0; i < this.asgardSparkCount; i++) {
+      const m = this.asgardSparkMeta[i];
+      const useFountain = isImpactSpray && i < 48;
+      if (!this._asgardSparksSeeded || m.life >= 1.0) {
+        m.life = this._asgardSparksSeeded ? 0.0 : Math.random();
+        if (useFountain) {
+          const ang = Math.random() * Math.PI * 2.0;
+          const rOff = Math.random() * this.modelRadius * 0.08;
+          m.pos.set(
+            impactOrigX + Math.cos(ang) * rOff,
+            0.014 + Math.random() * 0.04,
+            impactOrigZ + Math.sin(ang) * rOff
+          );
+          const sf = this.modelRadius / 0.56;
+          const horiz = (0.48 + Math.random() * 0.92) * (0.6 + 0.5 * (st.impactPower || 0)) * (0.45 + 0.55 * sf);
+          m.vel.set(
+            Math.cos(ang) * horiz,
+            (0.38 + Math.random() * 0.82) * (0.45 + 0.55 * sf),
+            Math.sin(ang) * horiz
+          );
+          m.speed = 1.15 + Math.random() * 1.45;
+          m.size = 0.72 + Math.random() * 0.95;
+        } else {
+          const src = spawnSources.length ? spawnSources[i % spawnSources.length] : null;
+          const pt = (src && src.points.length)
+            ? src.points[Math.floor(Math.random() * src.points.length)]
+            : this.modelCenter;
+          m.pos.copy(pt).add(new THREE.Vector3(
+            (Math.random() - 0.5) * this.modelRadius * 0.04,
+            (Math.random() - 0.5) * this.modelRadius * 0.04,
+            (Math.random() - 0.5) * this.modelRadius * 0.04
+          ));
+          const radial = m.pos.clone().sub(this.modelCenter);
+          if (radial.lengthSq() > 1e-6) radial.normalize();
+          else radial.set(0, 1, 0);
+          m.vel.copy(radial).multiplyScalar(0.14 + Math.random() * 0.18).add(new THREE.Vector3(
+            (Math.random() - 0.5) * 0.20,
+            0.04 + Math.random() * 0.18,
+            (Math.random() - 0.5) * 0.20
+          ));
+          m.speed = 1.6 + Math.random() * 2.2;
+          m.size = 0.55 + Math.random() * 0.85;
+        }
+      } else if (!this._reducedMotion) {
+        m.life += dt * m.speed;
+        if (useFountain) {
+          m.vel.y -= 1.85 * dt; // Authentic ballistic gravity arc for impact sparks!
+          m.pos.addScaledVector(m.vel, dt);
+          if (m.pos.y < 0.008) {
+            m.pos.y = 0.008;
+            m.vel.y = Math.abs(m.vel.y) * 0.32;
+            m.vel.x *= 0.72;
+            m.vel.z *= 0.72;
+          }
+        } else {
+          m.pos.addScaledVector(m.vel, dt);
+          m.vel.multiplyScalar(1.0 - Math.min(0.4, dt * 1.8));
+        }
+      }
+
+      const fade = Math.sin(Math.min(1.0, m.life) * Math.PI);
+      if (fade < 0.04) {
+        this.asgardSparkMesh.setMatrixAt(i, this._asgardZeroMat);
+      } else {
+        this._asgardDir.copy(m.vel);
+        if (this._asgardDir.lengthSq() < 1e-6) this._asgardDir.set(0, 1, 0);
+        else this._asgardDir.normalize();
+        this._asgardDummy.position.copy(m.pos);
+        this._asgardDummy.quaternion.setFromUnitVectors(this._asgardUp, this._asgardDir);
+        const s = fade * m.size;
+        this._asgardDummy.scale.set(sparkWidBase * s, sparkLenBase * s, sparkWidBase * s);
+        this._asgardDummy.updateMatrix();
+        this.asgardSparkMesh.setMatrixAt(i, this._asgardDummy.matrix);
+      }
+    }
+    this._asgardSparksSeeded = true;
+    this.asgardSparkMesh.instanceMatrix.needsUpdate = true;
+
+    // 6. Update 5-Act Wakanda Bifrost Cinema Demo Spatial VFX (only visible during Play / Scrub!)
+    this._updateAsgardDemoEffects(dt, camera, baseW);
+  }
+
+  _buildAsgardGroundFissurePaths(ix, iz, scaleFactor) {
+    // Build 10 deterministic asymmetric radial lightning fissure paths + 6 secondary branches
+    // anchored cleanly at the blade impact point (ix, 0.010, iz) so fissures tear outward cohesively!
+    const pseudo = (seed) => {
+      const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const maxRadius = 1.02 * scaleFactor;
+    for (let i = 0; i < this.asgardGroundCracks.length; i++) {
+      const gc = this.asgardGroundCracks[i];
+      const ang = (i / this.asgardGroundCracks.length) * Math.PI * 2.0 + gc.angleOffset;
+      const len = maxRadius * gc.lengthFactor;
+      const pts = [];
+      const steps = 13;
+      let curAng = ang;
+      for (let s = 0; s < steps; s++) {
+        const u = s / (steps - 1);
+        const r = (0.04 + u * len);
+        if (s > 0 && s < steps - 1) {
+          curAng += (pseudo(i * 19.3 + s * 7.7) - 0.5) * 0.28 * (1.0 - u * 0.35);
+        }
+        const hLift = 0.008 + Math.sin(u * Math.PI) * 0.014 * (0.4 + pseudo(i * 5.1 + s * 11.3));
+        pts.push(new THREE.Vector3(ix + Math.cos(curAng) * r, hLift, iz + Math.sin(curAng) * r));
+      }
+      gc.fullPoints = pts;
+    }
+    for (let i = 0; i < this.asgardGroundBranches.length; i++) {
+      const br = this.asgardGroundBranches[i];
+      const parent = this.asgardGroundCracks[(i * 2) % this.asgardGroundCracks.length];
+      const forkIdx = 4 + (i % 3);
+      const origin = parent.fullPoints[forkIdx].clone();
+      const baseDir = origin.clone().sub(new THREE.Vector3(ix, origin.y, iz));
+      const baseAng = Math.atan2(baseDir.z, baseDir.x) + (i % 2 === 0 ? 1 : -1) * (0.48 + pseudo(i * 13.7) * 0.32);
+      const bLen = maxRadius * (0.28 + pseudo(i * 29.1) * 0.20);
+      const bPts = [];
+      let curA = baseAng;
+      for (let s = 0; s < 9; s++) {
+        const u = s / 8;
+        if (s > 0) curA += (pseudo(i * 41.3 + s * 9.1) - 0.5) * 0.34;
+        bPts.push(new THREE.Vector3(
+          origin.x + Math.cos(curA) * u * bLen,
+          0.008 + Math.sin(u * Math.PI) * 0.010,
+          origin.z + Math.sin(curA) * u * bLen
+        ));
+      }
+      br.fullPoints = bPts;
+    }
+    this._asgardCrackSeedPos.set(ix, 0, iz);
+  }
+
+  _updateAsgardDemoEffects(dt, camera, baseW) {
+    const st = this.stormState;
+    const hideAll = () => {
+      this.asgardSealMesh.visible = false;
+      this.asgardBeamMesh.visible = false;
+      this.asgardCycloneMesh.visible = false;
+      this.asgardSlashMesh.visible = false;
+      this.asgardImpactFlareMesh.visible = false;
+      this.asgardImpactPillarMesh.visible = false;
+      this.asgardShockMesh.visible = false;
+      for (const b of this.asgardSkyBolts) b.coreMesh.visible = b.cyanMesh.visible = b.indigoMesh.visible = false;
+      for (const f of this.asgardSkyForks) f.coreMesh.visible = f.cyanMesh.visible = false;
+      for (const ib of this.asgardImpactBolts) ib.coreMesh.visible = ib.cyanMesh.visible = ib.indigoMesh.visible = false;
+      for (const g of this.asgardGroundCracks) g.coreMesh.visible = g.cyanMesh.visible = g.indigoMesh.visible = false;
+      for (const gb of this.asgardGroundBranches) gb.coreMesh.visible = gb.cyanMesh.visible = false;
+    };
+
+    if (!st) {
+      hideAll();
+      return;
+    }
+
+    const t = this._reducedMotion ? 0 : this._time;
+    const k = this.intensity;
+    const scaleFactor = this.modelRadius / 0.56;
+    const timeScale = this._reducedMotion ? 0.15 : 1.0;
+
+    // Exact live weapon anchors:
+    //   - Stormbreaker: SOCKET_VFX_CORE / SOCKET_VFX_TIP (blade bottom) / SOCKET_VFX_TRAIL_01 (crown)
+    //   - Mjolnir V2:   SOCKET_Head_Center / SOCKET_Strike_Front (lower strike face) / SOCKET_Top_Crown
+    const isMjolnir = this.presetKey === 'mjolnir';
+    const pCore = isMjolnir
+      ? (this._getVfxSocketPos('SOCKET_Head_Center') || this._findPartLocalPoint(['head_body'], [0, 0, 0]) || this.modelCenter)
+      : (this._getVfxSocketPos('SOCKET_VFX_CORE') || this.modelCenter);
+    const pTip = isMjolnir
+      ? (this._getVfxSocketPos('SOCKET_Strike_Front') || this._findPartLocalPoint(['head_body'], [0, -0.48, 0]) || pCore)
+      : (this._getVfxSocketPos('SOCKET_VFX_TIP') || pCore);
+    const pFront = isMjolnir
+      ? (this._getVfxSocketPos('SOCKET_Top_Crown') || this._findPartLocalPoint(['top_crown', 'head_body'], [-0.48, 0, 0]) || pTip)
+      : (this._getVfxSocketPos('SOCKET_VFX_TRAIL_02') || pTip);
+    const pCrown = isMjolnir
+      ? (this._getVfxSocketPos('SOCKET_Top_Crown') || this._getVfxSocketPos('SOCKET_Strike_Rear') || this._findPartLocalPoint(['top_crown', 'head_body'], [-0.45, 0.35, 0]) || this.modelCenter)
+      : (this._getVfxSocketPos('SOCKET_VFX_TRAIL_01') || this._findPartLocalPoint(['hammer_poll', 'top_crown'], [0, 0.48, 0]) || this.modelCenter);
+
+    const sealX = this.modelCenter.x * 0.52 + pCore.x * 0.48;
+    const sealZ = this.modelCenter.z * 0.52 + pCore.z * 0.48;
+    const impactX = isMjolnir
+      ? (pTip.x * 0.78 + pFront.x * 0.22)
+      : (pTip.x * 0.72 + pFront.x * 0.28);
+    const impactZ = isMjolnir
+      ? (pTip.z * 0.78 + pFront.z * 0.22)
+      : (pTip.z * 0.72 + pFront.z * 0.28);
+    const isPostImpact = (st.impactPower || 0) > 0.015 || (st.t || 0) >= 0.66;
+    const floorSealX = isPostImpact ? impactX : sealX;
+    const floorSealZ = isPostImpact ? impactZ : sealZ;
+
+    // (1) Floor Bifrost 9-Realm Precision Etched Rune Seal
+    if (st.portalGlow > 0.015) {
+      this.asgardSealMesh.visible = true;
+      this.asgardSealMesh.position.set(floorSealX, 0.0022, floorSealZ);
+      this.asgardSealMesh.scale.setScalar(scaleFactor * (0.90 + 0.10 * st.portalGlow));
+      this.asgardSealMat.uniforms.uTime.value = t;
+      this.asgardSealMat.uniforms.uPower.value = st.portalGlow;
+      this.asgardSealMat.uniforms.uIntensity.value = k;
+      this.asgardSealMat.uniforms.uImpact.value = st.impactPower || 0;
+    } else {
+      this.asgardSealMesh.visible = false;
+    }
+
+    // (2) Swirling Prismatic-Stream Bifrost Sky Column (Act 1)
+    if (st.bifrostBeam > 0.015) {
+      this.asgardBeamMesh.visible = true;
+      this.asgardBeamMesh.position.set(sealX, 0.003, sealZ);
+      const bScaleXZ = scaleFactor * (0.82 + 0.28 * st.bifrostBeam);
+      this.asgardBeamMesh.scale.set(bScaleXZ, scaleFactor, bScaleXZ);
+      this.asgardBeamMat.uniforms.uTime.value = t;
+      this.asgardBeamMat.uniforms.uPower.value = st.bifrostBeam;
+      this.asgardBeamMat.uniforms.uIntensity.value = k;
+    } else {
+      this.asgardBeamMesh.visible = false;
+    }
+
+    // (3) Wakanda Boomerang / Mjolnir Spin-Up Cyclone Plasma Vortex (Act 2 - scaled & aligned cleanly!)
+    if (st.cycloneSpin > 0.015) {
+      this.asgardCycloneMesh.visible = true;
+      this.asgardCycloneMesh.position.set(
+        this.modelCenter.x,
+        pCore.y * 0.68 + (this.modelCenter.y + 0.16 * scaleFactor) * 0.32,
+        this.modelCenter.z
+      );
+      // Match weapon's cyclone roll/pitch tilt so plasma slipstreams hug the rotating boomerang plane!
+      this.asgardCycloneMesh.rotation.set(-Math.PI / 2 + 0.22 * st.cycloneSpin, 0, -0.20 * st.cycloneSpin);
+      this.asgardCycloneMesh.scale.setScalar(scaleFactor * (0.86 + 0.18 * st.cycloneSpin));
+      this.asgardCycloneMat.uniforms.uTime.value = t;
+      this.asgardCycloneMat.uniforms.uPower.value = st.cycloneSpin;
+      this.asgardCycloneMat.uniforms.uIntensity.value = k;
+    } else {
+      this.asgardCycloneMesh.visible = false;
+    }
+
+    // (4) Massive Sky-to-Crown Jagged Thunderbolts (Act 3)
+    if (st.skyStrike > 0.015) {
+      for (let i = 0; i < this.asgardSkyBolts.length; i++) {
+        const sb = this.asgardSkyBolts[i];
+        sb.timer += dt * timeScale;
+        if (sb.timer >= sb.life || sb.points.length < 2) {
+          sb.timer = 0;
+          sb.life = sb.lifeMin + Math.random() * (sb.lifeMax - sb.lifeMin);
+          const spread = (i === 0 ? 0.10 : 0.32) * scaleFactor;
+          const skyTop = new THREE.Vector3(
+            pCrown.x + (Math.random() - 0.5) * spread * 2.0,
+            pCrown.y + (2.1 + Math.random() * 0.55) * scaleFactor,
+            pCrown.z + (Math.random() - 0.5) * spread * 2.0
+          );
+          const hitPt = pCrown.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.025, 0.01, (Math.random() - 0.5) * 0.025));
+          sb.points = buildLightningPath(skyTop, hitPt, 32, 0.13 + i * 0.03, new THREE.Vector3((Math.random() - 0.5), 0, (Math.random() - 0.5)), 0.04);
+        }
+        sb.coreMesh.visible = sb.cyanMesh.visible = sb.indigoMesh.visible = true;
+        const w = baseW * sb.widthScale * (0.75 + 0.65 * st.skyStrike);
+        updateRibbonGeometry(sb.coreGeo, sb.points, camera.position, w);
+        updateRibbonGeometry(sb.cyanGeo, sb.points, camera.position, w * 3.1);
+        updateRibbonGeometry(sb.indigoGeo, sb.points, camera.position, w * 7.2);
+      }
+      for (let i = 0; i < this.asgardSkyForks.length; i++) {
+        const sf = this.asgardSkyForks[i];
+        sf.timer += dt * timeScale;
+        const parent = this.asgardSkyBolts[i % this.asgardSkyBolts.length];
+        if (sf.timer >= sf.life || sf.points.length < 2) {
+          sf.timer = 0;
+          sf.life = 0.024 + Math.random() * 0.045;
+          if (parent.points.length > 10 && Math.random() < 0.78) {
+            const idx = 6 + Math.floor(Math.random() * (parent.points.length - 10));
+            const origin = parent.points[idx].clone();
+            const len = scaleFactor * (0.22 + Math.random() * 0.34);
+            const dir = new THREE.Vector3(Math.random() - 0.5, -0.55 - Math.random() * 0.4, Math.random() - 0.5).normalize();
+            sf.points = buildLightningPath(origin, origin.clone().addScaledVector(dir, len), 8, 0.22, null, 0.0);
+            sf.coreMesh.visible = sf.cyanMesh.visible = true;
+          } else {
+            sf.coreMesh.visible = sf.cyanMesh.visible = false;
+          }
+        }
+        if (sf.coreMesh.visible && sf.points.length >= 2) {
+          const w = baseW * 0.68 * (0.7 + 0.5 * st.skyStrike);
+          updateRibbonGeometry(sf.coreGeo, sf.points, camera.position, w);
+          updateRibbonGeometry(sf.cyanGeo, sf.points, camera.position, w * 2.8);
+        }
+      }
+    } else {
+      for (const b of this.asgardSkyBolts) b.coreMesh.visible = b.cyanMesh.visible = b.indigoMesh.visible = false;
+      for (const f of this.asgardSkyForks) f.coreMesh.visible = f.cyanMesh.visible = false;
+    }
+
+    // (5) Blade-Side (-X) Plasma Cleave Crescent Arc (Act 4 fast downward swing, strictly clipped above floor!)
+    if (st.slashWave > 0.015) {
+      this.asgardSlashMesh.visible = true;
+      // Anchor at weapon pivot slightly biased toward the axe head so radius ~0.51m kisses the swinging Uru blade arc!
+      this.asgardSlashMesh.position.set(
+        this.modelCenter.x - 0.04 * scaleFactor,
+        this.modelCenter.y + 0.14 * scaleFactor,
+        this.modelCenter.z + 0.01
+      );
+      this.asgardSlashMesh.rotation.set(0.05, 0.12, 0.0);
+      this.asgardSlashMesh.scale.setScalar(scaleFactor * (0.94 + 0.14 * st.slashWave));
+      this.asgardSlashMat.uniforms.uTime.value = t;
+      this.asgardSlashMat.uniforms.uPower.value = st.slashWave;
+      this.asgardSlashMat.uniforms.uSweep.value = st.slashSweep;
+      this.asgardSlashMat.uniforms.uIntensity.value = k;
+    } else {
+      this.asgardSlashMesh.visible = false;
+    }
+
+    // (5B) Instant Blade-Plant Impact Starburst Flare + Upward Plasma Surge Plume + Counter-Strike Bolts
+    const flash = st.impactFlash || 0;
+    if (flash > 0.018) {
+      this.asgardImpactFlareMesh.visible = true;
+      this.asgardImpactFlareMesh.position.set(impactX, 0.008, impactZ);
+      this.asgardImpactFlareMesh.scale.setScalar(scaleFactor * (0.62 + 0.55 * flash));
+      this.asgardImpactFlareMat.uniforms.uTime.value = t;
+      this.asgardImpactFlareMat.uniforms.uFlash.value = flash;
+      this.asgardImpactFlareMat.uniforms.uIntensity.value = k;
+
+      this.asgardImpactPillarMesh.visible = true;
+      this.asgardImpactPillarMesh.position.set(impactX, 0.004, impactZ);
+      const pXZ = scaleFactor * (0.72 + 0.45 * (1.0 - flash));
+      this.asgardImpactPillarMesh.scale.set(pXZ, scaleFactor * (0.75 + 0.45 * flash), pXZ);
+      this.asgardImpactPillarMat.uniforms.uTime.value = t;
+      this.asgardImpactPillarMat.uniforms.uFlash.value = flash;
+      this.asgardImpactPillarMat.uniforms.uIntensity.value = k;
+
+      for (let i = 0; i < this.asgardImpactBolts.length; i++) {
+        const ib = this.asgardImpactBolts[i];
+        ib.timer += dt * timeScale;
+        if (ib.timer >= ib.life || ib.points.length < 2) {
+          ib.timer = 0;
+          ib.life = ib.lifeMin + Math.random() * (ib.lifeMax - ib.lifeMin);
+          const groundPt = new THREE.Vector3(impactX + (Math.random() - 0.5) * 0.04, 0.012, impactZ + (Math.random() - 0.5) * 0.04);
+          const skyPt = new THREE.Vector3(
+            impactX + (Math.random() - 0.5) * 0.42 * scaleFactor,
+            (2.2 + Math.random() * 0.5) * scaleFactor,
+            impactZ + (Math.random() - 0.5) * 0.42 * scaleFactor
+          );
+          ib.points = buildLightningPath(groundPt, skyPt, 32, 0.14 + i * 0.04, new THREE.Vector3((Math.random() - 0.5), 0, (Math.random() - 0.5)), 0.05);
+        }
+        ib.coreMesh.visible = ib.cyanMesh.visible = ib.indigoMesh.visible = true;
+        const w = baseW * ib.widthScale * (0.65 + 0.85 * flash);
+        updateRibbonGeometry(ib.coreGeo, ib.points, camera.position, w);
+        updateRibbonGeometry(ib.cyanGeo, ib.points, camera.position, w * 3.1);
+        updateRibbonGeometry(ib.indigoGeo, ib.points, camera.position, w * 7.0);
+      }
+    } else {
+      this.asgardImpactFlareMesh.visible = false;
+      this.asgardImpactPillarMesh.visible = false;
+      for (const ib of this.asgardImpactBolts) ib.coreMesh.visible = ib.cyanMesh.visible = ib.indigoMesh.visible = false;
+    }
+
+    // (6) Dual-Stage Expanding Ground Shockwave Ring + Cohesive Progressive Ground Fissure Lightning (Act 4 Impact!)
+    if (st.impactPower > 0.015) {
+      this.asgardShockMesh.visible = true;
+      this.asgardShockMesh.position.set(impactX, 0.0055, impactZ);
+      this.asgardShockMesh.scale.setScalar(scaleFactor);
+      this.asgardShockMat.uniforms.uTime.value = t;
+      this.asgardShockMat.uniforms.uShock.value = st.impactShock;
+      this.asgardShockMat.uniforms.uPower.value = st.impactPower;
+      this.asgardShockMat.uniforms.uIntensity.value = k;
+
+      // Rebuild deterministic fissure network only when impact anchor moves meaningfully
+      const dxSeed = impactX - this._asgardCrackSeedPos.x;
+      const dzSeed = impactZ - this._asgardCrackSeedPos.z;
+      if (this.asgardGroundCracks[0].fullPoints.length < 2 || (dxSeed * dxSeed + dzSeed * dzSeed) > 0.0064) {
+        this._buildAsgardGroundFissurePaths(impactX, impactZ, scaleFactor);
+      }
+
+      // Tear cracks swiftly outward in sync with shockwave front, then shimmer & pulse cleanly in place!
+      const tearReach = Math.min(1.0, Math.pow(Math.max(0.02, st.impactShock), 0.50) * 1.18);
+      const liveJitter = 0.0045 * scaleFactor * st.impactPower;
+      for (let i = 0; i < this.asgardGroundCracks.length; i++) {
+        const gc = this.asgardGroundCracks[i];
+        const segPts = samplePolylineRange(gc.fullPoints, tearReach, 13);
+        if (!this._reducedMotion) {
+          for (let j = 1; j < segPts.length; j++) {
+            const ph = t * 34.0 + i * 2.7 + j * 1.9;
+            segPts[j].x += Math.sin(ph) * liveJitter;
+            segPts[j].z += Math.cos(ph * 1.13) * liveJitter;
+            segPts[j].y = Math.max(0.006, segPts[j].y + Math.sin(ph * 1.7) * liveJitter * 0.45);
+          }
+        }
+        const pulseMod = 0.72 + 0.28 * Math.sin(t * 28.0 + i * 1.7);
+        const w = baseW * (1.12 * st.impactPower * pulseMod);
+        gc.coreMesh.visible = gc.cyanMesh.visible = gc.indigoMesh.visible = true;
+        updateTaperedRibbonGeometry(gc.coreGeo, segPts, camera.position, w);
+        updateTaperedRibbonGeometry(gc.cyanGeo, segPts, camera.position, w * 3.0);
+        updateTaperedRibbonGeometry(gc.indigoGeo, segPts, camera.position, w * 6.4);
+      }
+
+      // Secondary fissure forks sprout once the main veins pass the fork elbow (~35% shock)
+      const branchProgress = THREE.MathUtils.clamp((tearReach - 0.36) / 0.52, 0.0, 1.0);
+      for (let i = 0; i < this.asgardGroundBranches.length; i++) {
+        const br = this.asgardGroundBranches[i];
+        if (branchProgress > 0.05 && br.fullPoints.length >= 2) {
+          const bPts = samplePolylineRange(br.fullPoints, branchProgress, 9);
+          const w = baseW * (0.68 * st.impactPower * branchProgress);
+          br.coreMesh.visible = br.cyanMesh.visible = true;
+          updateTaperedRibbonGeometry(br.coreGeo, bPts, camera.position, w);
+          updateTaperedRibbonGeometry(br.cyanGeo, bPts, camera.position, w * 2.8);
+        } else {
+          br.coreMesh.visible = br.cyanMesh.visible = false;
+        }
+      }
+    } else {
+      this.asgardShockMesh.visible = false;
+      for (const g of this.asgardGroundCracks) g.coreMesh.visible = g.cyanMesh.visible = g.indigoMesh.visible = false;
+      for (const gb of this.asgardGroundBranches) gb.coreMesh.visible = gb.cyanMesh.visible = false;
+    }
   }
 
   _updateThor(dt, camera) {
